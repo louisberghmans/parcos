@@ -46,6 +46,7 @@ const state = {
   members: [],
   systemInfo: { status: "idle", version: null, commit: null, builtAt: null, buildId: null, schemaVersion: null, uptimeSeconds: null, error: "" },
   adminSection: "system",
+  mobileMoreOpen: false,
   page: "today",
   filter: "all",
   eventFilter: "all",
@@ -1037,41 +1038,92 @@ async function renderPublicEvent(id, error = "") {
   applyTranslations(app);
 }
 
-function shell(content) {
+function workspaceStorageKey() {
+  return state.member?.id ? `parcos_workspace_${state.member.id}` : "parcos_workspace";
+}
+
+function saveWorkspaceChoice(workspace) {
+  localStorage.setItem(workspaceStorageKey(), workspace);
+  localStorage.setItem("parcos_workspace", workspace);
+}
+
+function activeWorkspace() {
+  const allowed = availableWorkspaces(state.member?.role);
+  const saved = localStorage.getItem(workspaceStorageKey()) || localStorage.getItem("parcos_workspace");
+  return allowed.includes(saved) ? saved : "community";
+}
+
+function navItemActive(item, route) {
+  if (!route || route.status !== "ok") return false;
+  if (item.hash === route.canonicalHash) return true;
+  if (item.id === route.id) return true;
+  if (item.id === "admin-system" && route.handler === "admin" && (route.params?.section || "system") === "system") return true;
+  if (item.id.startsWith("admin-") && route.handler === "admin" && item.id === `admin-${route.params?.section}`) return true;
+  if (item.id === "recipes" && ["recipes", "recipe-detail", "recipe-contribute"].includes(route.id)) return true;
+  return false;
+}
+
+function shell(content, route = null) {
   const allowed = availableWorkspaces(state.member.role);
-  const saved = localStorage.getItem("parcos_workspace");
-  const workspace = allowed.includes(saved) ? saved : "community";
+  const workspace = activeWorkspace();
   const workspaces = {
     community: t("Communauté", "Community", "Gemeenschap"),
     contributor: t("Contribution", "Contributor", "Bijdragen"),
     coordinator: t("Coordination", "Coordinator", "Coördinatie"),
     administration: t("Administration", "Administration", "Beheer"),
   };
-  const destinations = {
-    community: '<a href="#/crops">' + t("Catalogue des cultures", "Crop catalogue", "Gewassencatalogus") + '</a><a href="#/occupancy">' + t("Cultures et récoltes", "Crops and harvests", "Gewassen en oogst") + "</a>",
-    contributor: '<a href="#/garden-plan">' + t("Plan du jardin", "Garden plan", "Tuinplan") + '</a><a href="#/batches">' + t("Lots de culture", "Cultivation batches", "Teeltpartijen") + "</a>",
-    coordinator: '<a href="#/coordinator/catalogue">' + t("Gérer le catalogue", "Manage catalogue", "Catalogus beheren") +
-      '</a><a href="#/batches">' + t("Lots de culture", "Cultivation batches", "Teeltpartijen") +
-      '</a><a href="#/occupancy">' + t("Occupation", "Occupancy", "Bezetting") +
-      '</a><a href="#/coordinator/operations">' + t("Opérations", "Operations", "Handelingen") +
-      '</a><a href="#/coordinator/suppliers">' + t("Fournisseurs", "Suppliers", "Leveranciers") +
-      '</a><button type="button" data-page="management">' + t("Comptes membres", "Member accounts", "Ledenaccounts") + "</button>",
-    administration: '<button type="button" data-page="management">' + t("Comptes et paramètres", "Accounts and settings", "Accounts en instellingen") + "</button>",
+  const navItems = workspaceNavItems(workspace, state.member.role);
+  const primaryItems = navItems.filter((item) => item.primary);
+  const secondaryItems = navItems.filter((item) => !item.primary);
+  const renderNavLink = (item) => {
+    const active = navItemActive(item, route);
+    const badge = item.id === "feed" && state.feedUnread
+      ? `<em class="nav-pill-badge" aria-label="${state.feedUnread} ${t("nouveautés", "new items", "nieuwe items")}">${Math.min(state.feedUnread, 99)}</em>`
+      : "";
+    return `<a href="${item.hash}" class="nav-item ${active ? "active" : ""}" ${active ? 'aria-current="page"' : ""}><span>${escapeHtml(t(...item.labels))}</span>${badge}</a>`;
   };
-  return `<div class="app-shell">
-    <header class="topbar">
-      <button class="brand-button" data-page="today"><span class="brand-mark small">P</span><span><strong>ParcOS</strong><small>${escapeHtml(state.parcName)}</small></span></button>
-      <div class="topbar-actions">${state.member.role === "admin" ? `<button class="admin-entry-button ${state.page === "management" ? "active" : ""}" id="admin-entry" type="button">${t("Administration", "Administration", "Beheer")}</button>` : ""}<button class="language-toggle" id="language-toggle" type="button" aria-label="${t("Changer de langue", "Change language", "Taal wijzigen")}">${languageToggleLabel()}</button><button class="avatar-button" data-page="profile" aria-label="${t("Ouvrir mon profil", "Open my profile", "Mijn profiel openen")}">${avatarContent(state.member)}</button></div>
-    </header>
-    <main class="main-content"><div class="workspace-bar"><label for="workspace-select">${t("Espace", "Workspace", "Werkruimte")}</label>
-      <select id="workspace-select">${allowed.map((id) => `<option value="${id}" ${id === workspace ? "selected" : ""}>${workspaces[id]}</option>`).join("")}</select>
-      ${destinations[workspace]}</div>${content}</main>
-    <nav class="bottom-nav" aria-label="Navigation principale">
-      <button data-page="today" class="${state.page === "today" ? "active" : ""}"><span>⌂</span>${t("Accueil", "Home", "Start")}${state.feedUnread ? `<em class="nav-notification-badge" aria-label="${state.feedUnread} ${t("nouveautés", "new items", "nieuwe items")}">${Math.min(state.feedUnread, 99)}</em>` : ""}</button>
-      <button data-page="agenda" class="${state.page === "agenda" ? "active" : ""}"><span>□</span>Agenda</button>
-      <button class="quick-log-nav" id="quick-log" type="button" aria-label="${t("Ajouter au journal", "Add to log")}"><span>+</span>${t("Journal", "Log")}</button>
-      <button data-page="garden" class="${state.page === "garden" ? "active" : ""}"><span>♧</span>Potager</button>
-      <button data-page="profile" class="${state.page === "profile" ? "active" : ""}"><span>○</span>Profil</button>
+
+  return `<div class="app-shell has-sidebar">
+    <aside class="workspace-sidebar" aria-label="${t("Navigation de l’espace", "Workspace navigation", "Werkruimte-navigatie")}">
+      <button class="brand-button sidebar-brand" data-route-hash="${defaultHashForWorkspace(workspace, state.member.role)}"><span class="brand-mark small">P</span><span><strong>ParcOS</strong><small>${escapeHtml(state.parcName)}</small></span></button>
+      <div class="workspace-switcher" role="group" aria-label="${t("Espaces de travail", "Workspaces", "Werkruimtes")}">
+        ${allowed.map((id) => `<button type="button" class="workspace-chip ${id === workspace ? "active" : ""}" data-workspace-pick="${id}" aria-pressed="${id === workspace}">${escapeHtml(workspaces[id])}</button>`).join("")}
+      </div>
+      <nav class="sidebar-nav" aria-label="${escapeHtml(workspaces[workspace])}">
+        <div class="sidebar-group">${primaryItems.map(renderNavLink).join("")}</div>
+        ${secondaryItems.length ? `<div class="sidebar-group secondary"><p class="sidebar-group-label">${t("Plus dans cet espace", "More in this workspace", "Meer in deze werkruimte")}</p>${secondaryItems.map(renderNavLink).join("")}</div>` : ""}
+      </nav>
+      <div class="sidebar-footer">
+        <button class="button primary sidebar-quick-log" data-quick-log="true" type="button">+ ${t("Journal rapide", "Quick log", "Snel loggen")}</button>
+      </div>
+    </aside>
+
+    <div class="app-main-column">
+      <header class="topbar">
+        <button class="brand-button mobile-brand" data-route-hash="${defaultHashForWorkspace(workspace, state.member.role)}"><span class="brand-mark small">P</span><span><strong>ParcOS</strong><small>${escapeHtml(state.parcName)}</small></span></button>
+        <div class="topbar-workspace-mobile">
+          <label class="sr-only" for="workspace-select">${t("Espace", "Workspace", "Werkruimte")}</label>
+          <select id="workspace-select">${allowed.map((id) => `<option value="${id}" ${id === workspace ? "selected" : ""}>${escapeHtml(workspaces[id])}</option>`).join("")}</select>
+        </div>
+        <div class="topbar-actions">
+          ${state.member.role === "admin" ? `<button class="admin-entry-button ${workspace === "administration" ? "active" : ""}" id="admin-entry" type="button">${t("Administration", "Administration", "Beheer")}</button>` : ""}
+          <button class="language-toggle" id="language-toggle" type="button" aria-label="${t("Changer de langue", "Change language", "Taal wijzigen")}">${languageToggleLabel()}</button>
+          <button class="avatar-button ${route?.handler === "profile" ? "active" : ""}" data-route-hash="#/profile" aria-label="${t("Ouvrir mon profil", "Open my profile", "Mijn profiel openen")}">${avatarContent(state.member)}</button>
+        </div>
+      </header>
+      <main class="main-content">${content}</main>
+    </div>
+
+    ${state.mobileMoreOpen && secondaryItems.length ? `<div class="mobile-more-backdrop" data-close-more="true"><nav class="mobile-more-sheet" aria-label="${t("Autres destinations", "More destinations", "Meer bestemmingen")}"><div class="mobile-more-head"><strong>${escapeHtml(workspaces[workspace])}</strong><button type="button" class="button ghost compact-button" data-close-more="true">${t("Fermer", "Close", "Sluiten")}</button></div><div class="mobile-more-links">${secondaryItems.map(renderNavLink).join("")}</div></nav></div>` : ""}
+
+    <nav class="mobile-nav" aria-label="${t("Navigation principale", "Main navigation", "Hoofdnavigatie")}">
+      ${primaryItems.slice(0, 3).map((item) => {
+        const active = navItemActive(item, route);
+        const badge = item.id === "feed" && state.feedUnread ? `<em class="nav-notification-badge">${Math.min(state.feedUnread, 99)}</em>` : "";
+        return `<a href="${item.hash}" class="mobile-nav-link ${active ? "active" : ""}" ${active ? 'aria-current="page"' : ""}><span>${escapeHtml(t(...item.labels))}</span>${badge}</a>`;
+      }).join("")}
+      <button class="mobile-nav-action" data-quick-log="true" type="button" aria-label="${t("Ajouter au journal", "Quick log", "Snel loggen")}"><span>+</span>${t("Journal", "Log", "Log")}</button>
+      ${secondaryItems.length ? `<button class="mobile-nav-more ${state.mobileMoreOpen ? "active" : ""}" id="mobile-more-toggle" type="button" aria-expanded="${state.mobileMoreOpen}"><span>⋯</span>${t("Plus", "More", "Meer")}</button>` : ""}
     </nav>
   </div>`;
 }
@@ -1092,18 +1144,12 @@ function renderRouteError(kind, route) {
   return `<section class="page profile-page"><div class="panel" role="status"><p class="eyebrow">${t("Navigation", "Navigation", "Navigatie")}</p><h1>${t("Page introuvable", "Page not found", "Pagina niet gevonden")}</h1><p class="muted">${escapeHtml(route?.canonicalHash || "")}</p><button class="button secondary" type="button" data-route-hash="${defaultHashForWorkspace(activeWorkspace(), state.member.role)}">${t("Retour à l’accueil", "Back to start", "Terug naar start")}</button></div></section>`;
 }
 
-function activeWorkspace() {
-  const allowed = availableWorkspaces(state.member?.role);
-  const saved = localStorage.getItem("parcos_workspace");
-  return allowed.includes(saved) ? saved : "community";
-}
-
 function renderApp() {
   if (!state.member) return renderLogin();
   if (state.setupRequired) return renderSetup();
   const route = resolveRoute(location.hash, state.member.role, activeWorkspace());
   if (route.status === "ok" && route.workspace && availableWorkspaces(state.member.role).includes(route.workspace)) {
-    localStorage.setItem("parcos_workspace", route.workspace);
+    saveWorkspaceChoice(route.workspace);
   }
   if (route.status === "ok" && route.handler === "admin") {
     state.adminSection = route.params.section || "system";
@@ -1164,6 +1210,7 @@ function renderApp() {
 
 window.addEventListener("hashchange", () => {
   if (state.member && location.pathname === "/") {
+    state.mobileMoreOpen = false;
     modalRoot.replaceChildren();
     renderApp();
     document.querySelector("#agriculture-page")?.scrollIntoView();
@@ -1717,16 +1764,39 @@ function applicationSettingsPanel() {
 function bindShell() {
   document.querySelector("#admin-entry")?.addEventListener("click", () => {
     if (state.member?.role !== "admin") return;
-    localStorage.setItem("parcos_workspace", "administration");
+    state.mobileMoreOpen = false;
+    saveWorkspaceChoice("administration");
     navigateToHash(`#/admin/${state.adminSection || "system"}`);
   });
+  document.querySelectorAll("[data-workspace-pick]").forEach((button) => button.addEventListener("click", () => {
+    const workspace = button.dataset.workspacePick;
+    if (!availableWorkspaces(state.member?.role).includes(workspace)) return;
+    state.mobileMoreOpen = false;
+    saveWorkspaceChoice(workspace);
+    navigateToHash(defaultHashForWorkspace(workspace, state.member.role));
+  }));
   document.querySelectorAll("[data-route-hash]").forEach((button) => button.addEventListener("click", () => {
+    state.mobileMoreOpen = false;
     navigateToHash(button.dataset.routeHash);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }));
   document.querySelectorAll("[data-admin-section]").forEach((button) => button.addEventListener("click", () => {
     state.adminSection = button.dataset.adminSection;
     navigateToHash(`#/admin/${state.adminSection}`);
+  }));
+  document.querySelector("#mobile-more-toggle")?.addEventListener("click", () => {
+    state.mobileMoreOpen = !state.mobileMoreOpen;
+    renderApp();
+  });
+  document.querySelectorAll("[data-close-more]").forEach((el) => el.addEventListener("click", (event) => {
+    if (event.target === el || el.tagName === "BUTTON") {
+      state.mobileMoreOpen = false;
+      renderApp();
+    }
+  }));
+  document.querySelectorAll("[data-quick-log]").forEach((button) => button.addEventListener("click", () => {
+    state.mobileMoreOpen = false;
+    renderQuickLog();
   }));
   document.querySelector("#system-info-retry")?.addEventListener("click", () => {
     loadSystemInfo();
@@ -1736,7 +1806,8 @@ function bindShell() {
   });
   document.querySelector("#workspace-select")?.addEventListener("change", (event) => {
     const workspace = event.target.value;
-    localStorage.setItem("parcos_workspace", workspace);
+    state.mobileMoreOpen = false;
+    saveWorkspaceChoice(workspace);
     navigateToHash(defaultHashForWorkspace(workspace, state.member.role));
     document.querySelector("#workspace-select")?.focus();
   });
