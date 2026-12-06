@@ -22,6 +22,7 @@ import { catalogueMigration } from "./src/domain/agriculture/catalogue.mjs";
 import { gardenMigration, today as agricultureDay } from "./src/domain/agriculture/garden.mjs";
 import { batchVisible, cultivationMigration, harvestInput } from "./src/domain/agriculture/cultivation.mjs";
 import { operationsMigration } from "./src/domain/agriculture/operations.mjs";
+import { recipesMigration } from "./src/domain/recipes/repository.mjs";
 import { AgricultureError, key as agricultureKey } from "./src/domain/agriculture/validation.mjs";
 import { agricultureRoute } from "./src/domain/agriculture/routes.mjs";
 import {
@@ -622,7 +623,7 @@ const schemaMigrations = [
   },
 ];
 
-schemaMigrations.push(catalogueMigration, gardenMigration, cultivationMigration, operationsMigration);
+schemaMigrations.push(catalogueMigration, gardenMigration, cultivationMigration, operationsMigration, recipesMigration);
 
 function applySchemaMigrations(db) {
   db.exec(`create table if not exists schema_migrations (

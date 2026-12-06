@@ -10,7 +10,8 @@ Branch: `fix/g01-server-version` (worktree `C:\Users\Louis\Documents\ParcOS-reco
 | G05 | PASS | `public/app/navigation.js`, `public/app.js`, `public/sw.js`, `tests/navigation.test.mjs` (4/4 pass). | Complete. |
 | G06 | PASS | `public/app.js`, `public/styles.css`, `tests/navigation.test.mjs`, Edge 1440×900 & 375×812. | Complete. |
 | G07 | PASS | `public/app.js`, `tests/task-group.test.mjs`, Edge 1440×900 & 375×812 (2 screenshots). | Complete. |
-| G08 | PASS | `public/app/agriculture/agriculture.css`, `public/styles.css` (consolidated agricultural cards, fields, SVG garden map, print rules onto shared ParcOS tokens; polished mobile topbar & link-buttons), `tests/agriculture.test.mjs` (6/6 pass). | Execute G09. |
+| G08 | PASS | `public/app/agriculture/agriculture.css`, `public/styles.css`, `tests/agriculture.test.mjs` (6/6 pass). | Complete. |
+| G09 | PASS | `src/domain/recipes/repository.mjs` (Migration 9 `recipe_catalogue`, immutable `(recipeKey, revision)`, structured ingredients/crosswalk/media/review/cooked logs), `server.mjs`, `tests/recipe-persistence.test.mjs` (2/2 pass: fresh install, restart, v8→v9 upgrade, revision preservation, draft privacy, review audit). | Execute G10. |
 
 ## Owner decisions (only explicit changes to defaults)
 - None yet.
