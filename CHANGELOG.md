@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.6.0 - 2026-12-06
+
+### Recipe catalogue pipeline and portable contract
+- Added the portable `parcos-recipe-bundle-v1` JSON Schema, strict validator, and deterministic SHA-256 bundle serialization under `catalogues/recipes/` and `src/domain/recipes/`.
+- Implemented independent per-recipe and per-image rights verification (`CC0`, `PDM`, `CC-BY`, `CC-BY-SA` cleared; `UNKNOWN` quarantined as link-only without copied prose/images; `NC`/`ND`/restricted excluded) and generated rights manifests.
+- Added the repeatable, idempotent Cuisine Libre JSON/CSV import adapter and operator CLI (`tools/recipes/cli.mjs`) with dry-run reporting, deduplication, adjustable Belgian-garden shortlist scoring, and local-edit/prior-revision preservation.
+- Added deterministic portion scaling (`g`↔`kg`, `ml`↔`l`), pantry exclusion from garden demand, and explicit planning-readiness blockers for missing quantities, conversions, or crop mappings.
+- Added provider-neutral French / Belgian Dutch / English translation export and import with a Belgian culinary glossary, stale-revision protection, step-count validation, and numeric-drift rejection.
+- Added a contribution and review workflow state machine (`draft`, `submitted`, `changes_requested`, `approved`, `rejected`, `withdrawn`, `archived`) with object-level draft privacy, author self-approval protection, moderation takedown preserving historical snapshots, and zero-PII opt-in public export.
+
+### Agricultural contract alignment and modular cookbook UI
+- Aligned recipe crop mapping and typical local availability evaluation (`src/domain/recipes/agriculture-adapter.mjs`) with `docs/agriculture-recipe-contract.md` (`GET /api/agriculture/catalogue`, 1–80 character opaque `crop.id`, `edibleParts` checks, archived-link review flags, and `quantityUnits`).
+- Added modular cookbook Browse, Detail, Contribution, and Coordinator Review UI components (`public/app/recipes/`) styled with ParcOS design tokens in FR, Belgian NL and EN, plus a local-only synthetic preview harness (`tools/recipes/preview-server.mjs`).
+- Added editorial documentation (`docs/recipes/README.md`), integration contract (`docs/recipes/integration-contract.md`), and implementation status (`docs/recipe-implementation-status.md`).
+
+### Validation
+- Passed 32 automated tests on Node 24.22.3, including all 19 existing 1.5.0 baseline/agricultural tests and 13 new recipe catalogue, M2 adapter, workflow, and UI tests.
+- Validated mobile (`320px`, `375px`) and desktop (`1280px`) layouts in French, Belgian Dutch and English against synthetic fixtures with zero console errors and zero horizontal overflow.
+
+### Upgrade and rollback
+- No database schema migrations are added in 1.6.0 (migrations 1–8 remain unchanged from 1.5.0).
+- Retain a pre-upgrade backup per standard ParcOS operational practice; rollback to 1.5.0 requires switching back to the `1.5.0` container image.
+
+### Remaining work
+- Acquire an authorized Cuisine Libre export (live site returned HTTP 404 on 2026-11-27) and curate toward the target ~200 rights-cleared recipes.
+- Implement Slice C application integration (Migration 9+, authenticated `/api/recipes/*` routes with CSRF and EXIF-stripped private media upload, `public/app.js` workspace mounting, `localizedEntities` registration, `backup.mjs`/`restore.mjs` media validation, and `public/sw.js` shell update).
+
 ## 1.5.0 - 2026-11-28
 
 ### Agricultural catalogue
