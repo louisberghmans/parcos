@@ -23,6 +23,7 @@ import { gardenMigration, today as agricultureDay } from "./src/domain/agricultu
 import { batchVisible, cultivationMigration, harvestInput } from "./src/domain/agriculture/cultivation.mjs";
 import { operationsMigration } from "./src/domain/agriculture/operations.mjs";
 import { recipesMigration } from "./src/domain/recipes/repository.mjs";
+import { recipesRoute } from "./src/domain/recipes/routes.mjs";
 import { AgricultureError, key as agricultureKey } from "./src/domain/agriculture/validation.mjs";
 import { agricultureRoute } from "./src/domain/agriculture/routes.mjs";
 import {
@@ -2314,6 +2315,16 @@ export function createApp(options = {}) {
         }
 
         const session = requireSession(db, req);
+
+        if (path === "/api/recipes" || path.startsWith("/api/recipes/")) {
+          return await recipesRoute({
+            db, req, path, url, session,
+            readJson: () => readJson(req),
+            requireCsrf: () => requireCsrf(req, session),
+            json: (_r, status, payload) => json(res, status, payload),
+            HttpError,
+          });
+        }
 
         if (path.startsWith("/api/agriculture/")) {
           return await agricultureRoute({

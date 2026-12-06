@@ -11,7 +11,8 @@ Branch: `fix/g01-server-version` (worktree `C:\Users\Louis\Documents\ParcOS-reco
 | G06 | PASS | `public/app.js`, `public/styles.css`, `tests/navigation.test.mjs`, Edge 1440×900 & 375×812. | Complete. |
 | G07 | PASS | `public/app.js`, `tests/task-group.test.mjs`, Edge 1440×900 & 375×812 (2 screenshots). | Complete. |
 | G08 | PASS | `public/app/agriculture/agriculture.css`, `public/styles.css`, `tests/agriculture.test.mjs` (6/6 pass). | Complete. |
-| G09 | PASS | `src/domain/recipes/repository.mjs` (Migration 9 `recipe_catalogue`, immutable `(recipeKey, revision)`, structured ingredients/crosswalk/media/review/cooked logs), `server.mjs`, `tests/recipe-persistence.test.mjs` (2/2 pass: fresh install, restart, v8→v9 upgrade, revision preservation, draft privacy, review audit). | Execute G10. |
+| G09 | PASS | `src/domain/recipes/repository.mjs` (Migration 9), `server.mjs`, `tests/recipe-persistence.test.mjs` (2/2 pass). | Complete. |
+| G10 | PASS | `src/domain/recipes/routes.mjs`, `server.mjs` (authenticated `/api/recipes`, detail, dry-run/idempotent rights-aware admin import, contributions, guarded transitions, cooked logs, opt-in public export), `tests/recipe-api.test.mjs` (1/1 comprehensive auth/CSRF/rights/review/export test pass). | Execute G11. |
 
 ## Owner decisions (only explicit changes to defaults)
 - None yet.
