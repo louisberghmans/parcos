@@ -45,6 +45,7 @@ const state = {
   },
   members: [],
   systemInfo: { status: "idle", version: null, commit: null, builtAt: null, buildId: null, schemaVersion: null, uptimeSeconds: null, error: "" },
+  adminSection: "system",
   page: "today",
   filter: "all",
   eventFilter: "all",
@@ -1060,7 +1061,7 @@ function shell(content) {
   return `<div class="app-shell">
     <header class="topbar">
       <button class="brand-button" data-page="today"><span class="brand-mark small">P</span><span><strong>ParcOS</strong><small>${escapeHtml(state.parcName)}</small></span></button>
-      <div class="topbar-actions"><button class="language-toggle" id="language-toggle" type="button" aria-label="Changer de langue">${languageToggleLabel()}</button><button class="avatar-button" data-page="profile" aria-label="Ouvrir mon profil">${avatarContent(state.member)}</button></div>
+      <div class="topbar-actions">${state.member.role === "admin" ? `<button class="admin-entry-button ${state.page === "management" ? "active" : ""}" id="admin-entry" type="button">${t("Administration", "Administration", "Beheer")}</button>` : ""}<button class="language-toggle" id="language-toggle" type="button" aria-label="${t("Changer de langue", "Change language", "Taal wijzigen")}">${languageToggleLabel()}</button><button class="avatar-button" data-page="profile" aria-label="${t("Ouvrir mon profil", "Open my profile", "Mijn profiel openen")}">${avatarContent(state.member)}</button></div>
     </header>
     <main class="main-content"><div class="workspace-bar"><label for="workspace-select">${t("Espace", "Workspace", "Werkruimte")}</label>
       <select id="workspace-select">${allowed.map((id) => `<option value="${id}" ${id === workspace ? "selected" : ""}>${workspaces[id]}</option>`).join("")}</select>
@@ -1538,19 +1539,88 @@ function renderSystemInfoPanel() {
   return `<section class="panel system-info-panel" aria-live="polite"><div class="section-heading compact"><div><p class="eyebrow">${t("Système", "System", "Systeem")}</p><h2>${t("Version et build du serveur", "Server version and build", "Serverversie en build")}</h2></div>${badge}</div>${body}</section>`;
 }
 
+function renderMemberAccessPanels() {
+  const isAdmin = state.member.role === "admin";
+  return `<section class="panel coordinator-panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Accès", "Access", "Toegang")}</p><h2>${t("Inviter un membre", "Invite a member", "Een lid uitnodigen")}</h2></div></div><p class="muted">${t("Créez un lien valable 7 jours et partagez-le par votre canal habituel.", "Create a link valid for 7 days and share it through your usual channel.", "Maak een link die 7 dagen geldig is en deel deze via uw gebruikelijke kanaal.")}</p><form id="invite-create-form" class="inline-form"><select name="role"><option value="member">${t("Membre", "Member", "Lid")}</option>${isAdmin ? `<option value="coordinator">${t("Coordinateur", "Coordinator", "Coördinator")}</option>` : ""}</select><button class="button secondary" type="submit">${t("Créer une invitation", "Create invitation", "Uitnodiging maken")}</button></form><div id="invite-result"></div></section>
+    <section class="panel member-panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Profils", "Profiles", "Profielen")}</p><h2>${t("Les membres", "Members", "Leden")}</h2></div><span class="count-pill">${state.members.length}</span></div><div class="member-list">${state.members.map((member) => `<div class="member-row"><span class="avatar-button">${avatarContent(member)}</span><span><strong>${escapeHtml(member.displayName)}</strong><small>${escapeHtml(roleLabel(member.role))} · @${escapeHtml(member.username)}</small></span><div class="member-admin-actions">${isAdmin && member.role !== "admin" ? `<form class="member-role-form" data-member-role-form="${member.id}"><label class="sr-only" for="member-role-${member.id}">${t("Type de membre", "Member type", "Ledentype")}</label><select id="member-role-${member.id}" name="role"><option value="member" ${member.role === "member" ? "selected" : ""}>${t("Membre", "Member", "Lid")}</option><option value="coordinator" ${member.role === "coordinator" ? "selected" : ""}>${t("Coordinateur", "Coordinator", "Coördinator")}</option></select><button class="reset-link-button" type="submit">${t("Enregistrer", "Save", "Opslaan")}</button></form>` : ""}${member.id !== state.member.id && (member.role === "member" || isAdmin) ? `<button class="reset-link-button" data-reset-member="${member.id}">${t("Nouvel accès", "New access", "Nieuwe toegang")}</button>` : ""}</div></div>`).join("")}</div><div id="reset-result"></div></section>`;
+}
+
+function renderParkAreasConfigPanel() {
+  const areaRows = state.areas.length
+    ? `<div class="member-list">${state.areas.map((area) => `<div class="member-row"><span class="area-code">${escapeHtml(area.codePrefix)}</span><span><strong>${escapeHtml(area.name)}</strong><small>${area.bedCount} ${t(area.bedCount === 1 ? "planche" : "planches", area.bedCount === 1 ? "bed" : "beds", area.bedCount === 1 ? "bed" : "bedden")} · ${area.membersCanAccess ? t("Accessible aux membres", "Accessible to members", "Toegankelijk voor leden") : t("Coordinateurs uniquement", "Coordinators only", "Alleen coördinatoren")}</small></span></div>`).join("")}</div>`
+    : `<p class="muted">${t("Aucun lieu configuré pour le moment.", "No areas configured yet.", "Nog geen gebieden ingesteld.")}</p>`;
+  return `<section class="panel areas-config-panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Parc et zones", "Park and areas", "Park en zones")}</p><h2>${t("Lieux et accès des zones", "Areas and zone access", "Gebieden en toegang")}</h2></div><span class="count-pill">${state.areas.length}</span></div><p class="muted">${t("Nom du parc :", "Park name:", "Naam van het park:")} <strong>${escapeHtml(state.parcName)}</strong>. ${t("Modifiez les lieux, préfixes et autorisations d’accès.", "Edit garden areas, code prefixes, and member access.", "Beheer gebieden, voorvoegsels en toegang voor leden.")}</p>${areaRows}<button class="button secondary" type="button" id="manage-areas">${t("Gérer les lieux", "Manage areas", "Gebieden beheren")}</button></section>`;
+}
+
+function renderDiagnosticsPanel() {
+  const info = state.systemInfo;
+  const unknown = t("Inconnu", "Unknown", "Onbekend");
+  const swActive = "serviceWorker" in navigator
+    ? (navigator.serviceWorker.controller ? t("Actif", "Active", "Actief") : t("Non contrôlé", "Not controlling", "Niet actief"))
+    : t("Non pris en charge", "Unsupported", "Niet ondersteund");
+  const pushPermission = "Notification" in window ? Notification.permission : unknown;
+  const syncText = loadedFrontendBuild && info.buildId
+    ? (loadedFrontendBuild === info.buildId
+      ? t("Synchronisé", "Matched", "Gesynchroniseerd")
+      : t("Obsolète (rechargement recommandé)", "Stale (reload recommended)", "Verouderd (herladen aanbevolen)"))
+    : unknown;
+  return `<section class="panel diagnostics-panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Diagnostics", "Diagnostics", "Diagnostiek")}</p><h2>${t("État client et serveur", "Client and server diagnostics", "Client- en serverdiagnostiek")}</h2></div></div>
+    <dl class="meta-list system-info-list">
+      <div><dt>${t("Synchronisation client", "Client asset match", "Clientsynchronisatie")}</dt><dd id="diag-client-sync">${escapeHtml(syncText)}</dd></div>
+      <div><dt>${t("Service worker", "Service worker", "Serviceworker")}</dt><dd>${escapeHtml(swActive)}</dd></div>
+      <div><dt>${t("Notifications navigateur", "Browser notifications", "Browsermeldingen")}</dt><dd>${escapeHtml(pushPermission)}</dd></div>
+      <div><dt>${t("Schéma SQLite", "SQLite schema", "SQLite-schema")}</dt><dd>${Number.isInteger(info.schemaVersion) ? `v${info.schemaVersion}` : escapeHtml(unknown)}</dd></div>
+    </dl>
+    <div class="button-row"><button class="button secondary" type="button" id="system-info-retry">${t("Actualiser les informations", "Refresh diagnostics", "Diagnostiek vernieuwen")}</button><button class="button ghost" type="button" id="system-info-reload">${t("Recharger l’interface", "Reload interface", "Interface herladen")}</button></div>
+  </section>`;
+}
+
 function renderManagement() {
   if (!isCoordinator()) return renderProfile();
-  return `<section class="page profile-page">
-    <h1>${state.member.role === "admin" ? t("Comptes et paramètres", "Accounts and settings", "Accounts en instellingen") :
-      t("Comptes membres", "Member accounts", "Ledenaccounts")}</h1>
-    ${state.member.role === "admin" ? renderSystemInfoPanel() : ""}
-    ${isCoordinator() ? `<section class="panel coordinator-panel"><div class="section-heading compact"><div><p class="eyebrow">Coordination</p><h2>Inviter un membre</h2></div></div><p class="muted">Créez un lien valable 7 jours et partagez-le par votre canal habituel.</p><form id="invite-create-form" class="inline-form"><select name="role"><option value="member">Membre</option>${state.member.role === "admin" ? '<option value="coordinator">Coordinateur</option>' : ""}</select><button class="button secondary" type="submit">Créer une invitation</button></form><div id="invite-result"></div></section>
-    <section class="panel member-panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Profils", "Profiles", "Profielen")}</p><h2>${t("Les membres", "Members", "Leden")}</h2></div><span class="count-pill">${state.members.length}</span></div><div class="member-list">${state.members.map((member) => `<div class="member-row"><span class="avatar-button">${avatarContent(member)}</span><span><strong>${escapeHtml(member.displayName)}</strong><small>${escapeHtml(roleLabel(member.role))} · @${escapeHtml(member.username)}</small></span><div class="member-admin-actions">${state.member.role === "admin" && member.role !== "admin" ? `<form class="member-role-form" data-member-role-form="${member.id}"><label class="sr-only" for="member-role-${member.id}">${t("Type de membre", "Member type", "Ledentype")}</label><select id="member-role-${member.id}" name="role"><option value="member" ${member.role === "member" ? "selected" : ""}>${t("Membre", "Member", "Lid")}</option><option value="coordinator" ${member.role === "coordinator" ? "selected" : ""}>${t("Coordinateur", "Coordinator", "Coördinator")}</option></select><button class="reset-link-button" type="submit">${t("Enregistrer", "Save", "Opslaan")}</button></form>` : ""}${member.id !== state.member.id && (member.role === "member" || state.member.role === "admin") ? `<button class="reset-link-button" data-reset-member="${member.id}">${t("Nouvel accès", "New access", "Nieuwe toegang")}</button>` : ""}</div></div>`).join("")}</div><div id="reset-result"></div></section>` : ""}
-    ${state.member.role === "admin" ? publicSiteAdminSettings() : ""}
-    ${state.member.role === "admin" ? brandingSettings() : ""}
-    ${state.member.role === "admin" ? `<section class="panel backup-panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Administration", "Administration", "Beheer")}</p><h2>${t("Sauvegarde complète", "Complete backup", "Volledige back-up")}</h2></div></div><p class="muted">${t("Cette exportation contient toutes les données privées de ParcOS, les mots de passe hachés et les médias téléversés. Conservez-la dans un emplacement sûr.", "This export contains all private ParcOS data, password hashes, and uploaded media. Store it securely.", "Deze export bevat alle privégegevens van ParcOS, wachtwoord-hashes en geüploade media. Bewaar hem veilig.")}</p><form id="complete-backup-form" class="form-stack compact-form"><label>${t("Mot de passe actuel", "Current password", "Huidig wachtwoord")}<input name="currentPassword" type="password" autocomplete="current-password" required></label><button class="button secondary" type="submit">${t("Télécharger la sauvegarde complète", "Download complete backup", "Volledige back-up downloaden")}</button></form><div id="backup-result"></div></section>` : ""}
-    ${state.member.role === "admin" ? `<section class="panel translation-panel"><div class="section-heading compact"><div><p class="eyebrow">Administration</p><h2>Traductions du contenu</h2></div></div><p class="muted">Téléchargez un fichier horodaté avec uniquement les textes manquants ou devenus obsolètes. Faites remplir le champ <code>translation</code> dans ChatGPT sans modifier les autres champs, puis réimportez le même fichier.</p><div class="translation-actions"><button class="button secondary" type="button" id="translation-export">Télécharger le fichier horodaté</button><form id="translation-import-form" class="form-stack compact-form"><label>Fichier JSON traduit<input id="translation-file" type="file" accept=".json,application/json" required></label><button class="button secondary" type="submit">Réimporter les traductions</button></form></div><div id="translation-result"></div></section>` : ""}
-    ${state.member.role === "admin" ? `<section class="panel import-panel"><div class="section-heading compact"><div><p class="eyebrow">Administration</p><h2>Importer des données</h2></div></div><p class="muted">Import CSV exporté depuis Excel. Les lignes acceptées utilisent la colonne entity: area, bed, event ou member.</p><form id="import-form" class="form-stack compact-form"><label>Fichier CSV<input id="import-file" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" required></label><button class="button secondary" type="submit">Importer le fichier</button></form><div id="import-result"></div></section>` : ""}
+  if (state.member.role !== "admin") {
+    return `<section class="page profile-page">
+      <p class="eyebrow">${t("Coordination", "Coordination", "Coördinatie")}</p>
+      <h1>${t("Comptes membres", "Member accounts", "Ledenaccounts")}</h1>
+      ${renderMemberAccessPanels()}
+      ${renderParkAreasConfigPanel()}
+    </section>`;
+  }
+  const sections = [
+    ["system", t("Système", "System", "Systeem")],
+    ["members", t("Membres et accès", "Members & access", "Leden en toegang")],
+    ["configuration", t("Configuration", "Configuration", "Configuratie")],
+    ["data", t("Données et sauvegarde", "Data & backup", "Gegevens en back-up")],
+    ["diagnostics", t("Diagnostics", "Diagnostics", "Diagnostiek")],
+  ];
+  const active = sections.some(([id]) => id === state.adminSection) ? state.adminSection : "system";
+  let content = "";
+  if (active === "system") {
+    content = `${renderSystemInfoPanel()}
+      <section class="panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Aperçu", "Overview", "Overzicht")}</p><h2>${escapeHtml(state.parcName)}</h2></div></div>
+        <dl class="meta-list system-info-list">
+          <div><dt>${t("Membres", "Members", "Leden")}</dt><dd>${state.members.length}</dd></div>
+          <div><dt>${t("Lieux", "Areas", "Gebieden")}</dt><dd>${state.areas.length}</dd></div>
+          <div><dt>${t("Page publique", "Public page", "Publieke pagina")}</dt><dd>${state.publicSite.enabled ? t("Publiée", "Published", "Gepubliceerd") : t("Privée", "Private", "Privé")}</dd></div>
+        </dl>
+      </section>`;
+  } else if (active === "members") {
+    content = renderMemberAccessPanels();
+  } else if (active === "configuration") {
+    content = `${renderParkAreasConfigPanel()}${publicSiteAdminSettings()}${brandingSettings()}`;
+  } else if (active === "data") {
+    content = `<section class="panel backup-panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Données", "Data", "Gegevens")}</p><h2>${t("Sauvegarde complète", "Complete backup", "Volledige back-up")}</h2></div></div><p class="muted">${t("Cette exportation contient toutes les données privées de ParcOS, les mots de passe hachés et les médias téléversés. Conservez-la dans un emplacement sûr.", "This export contains all private ParcOS data, password hashes, and uploaded media. Store it securely.", "Deze export bevat alle privégegevens van ParcOS, wachtwoord-hashes en geüploade media. Bewaar hem veilig.")}</p><form id="complete-backup-form" class="form-stack compact-form"><label>${t("Mot de passe actuel", "Current password", "Huidig wachtwoord")}<input name="currentPassword" type="password" autocomplete="current-password" required></label><button class="button secondary" type="submit">${t("Télécharger la sauvegarde complète", "Download complete backup", "Volledige back-up downloaden")}</button></form><div id="backup-result"></div></section>
+      <section class="panel translation-panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Langues", "Languages", "Talen")}</p><h2>${t("Traductions du contenu", "Content translations", "Inhoudsvertalingen")}</h2></div></div><p class="muted">${t("Téléchargez un fichier horodaté avec uniquement les textes manquants ou devenus obsolètes, complétez le champ translation puis réimportez le même fichier.", "Download a timestamped file with only missing or stale text, fill the translation field, then reimport the same file.", "Download een bestand met tijdstempel met enkel ontbrekende of verouderde teksten, vul het veld translation in en importeer hetzelfde bestand opnieuw.")}</p><div class="translation-actions"><button class="button secondary" type="button" id="translation-export">${t("Télécharger le fichier horodaté", "Download timestamped file", "Bestand met tijdstempel downloaden")}</button><form id="translation-import-form" class="form-stack compact-form"><label>${t("Fichier JSON traduit", "Translated JSON file", "Vertaald JSON-bestand")}<input id="translation-file" type="file" accept=".json,application/json" required></label><button class="button secondary" type="submit">${t("Réimporter les traductions", "Import translations", "Vertalingen importeren")}</button></form></div><div id="translation-result"></div></section>
+      <section class="panel import-panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Import", "Import", "Import")}</p><h2>${t("Importer des données", "Import data", "Gegevens importeren")}</h2></div></div><p class="muted">${t("Import CSV exporté depuis Excel. Les lignes acceptées utilisent la colonne entity : area, bed, event ou member.", "CSV import exported from Excel. Accepted rows use the entity column: area, bed, event, or member.", "CSV-import vanuit Excel. Aanvaarde rijen gebruiken de kolom entity: area, bed, event of member.")}</p><form id="import-form" class="form-stack compact-form"><label>${t("Fichier CSV", "CSV file", "CSV-bestand")}<input id="import-file" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" required></label><button class="button secondary" type="submit">${t("Importer le fichier", "Import file", "Bestand importeren")}</button></form><div id="import-result"></div></section>`;
+  } else {
+    content = renderDiagnosticsPanel();
+  }
+  return `<section class="page profile-page admin-page">
+    <p class="eyebrow">${t("Administration", "Administration", "Beheer")}</p>
+    <h1>${t("Administration", "Administration", "Beheer")}</h1>
+    <nav class="filter-row admin-section-nav" aria-label="${t("Sections d’administration", "Administration sections", "Beheersecties")}">
+      ${sections.map(([id, label]) => `<button type="button" data-admin-section="${id}" class="${active === id ? "active" : ""}" aria-current="${active === id ? "page" : "false"}">${escapeHtml(label)}</button>`).join("")}
+    </nav>
+    ${content}
   </section>`;
 }
 
@@ -1595,6 +1665,20 @@ function applicationSettingsPanel() {
 }
 
 function bindShell() {
+  document.querySelector("#admin-entry")?.addEventListener("click", () => {
+    if (state.member?.role !== "admin") return;
+    localStorage.setItem("parcos_workspace", "administration");
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+    state.page = "management";
+    if (state.systemInfo.status === "idle") loadSystemInfo();
+    renderApp();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+  document.querySelectorAll("[data-admin-section]").forEach((button) => button.addEventListener("click", () => {
+    state.adminSection = button.dataset.adminSection;
+    if ((state.adminSection === "system" || state.adminSection === "diagnostics") && state.systemInfo.status === "idle") loadSystemInfo();
+    renderApp();
+  }));
   document.querySelector("#system-info-retry")?.addEventListener("click", () => {
     loadSystemInfo();
   });

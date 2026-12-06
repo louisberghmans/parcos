@@ -87,6 +87,12 @@ textarea { min-height: 95px; padding: 12px 13px; resize: vertical; }
 .brand-button strong { font: 19px/1 Georgia, serif; }
 .brand-button small { margin-top: 3px; color: var(--muted); font-size: 10px; letter-spacing: .05em; text-transform: uppercase; }
 .topbar-actions { display: flex; align-items: center; gap: 9px; }
+.admin-entry-button { min-height: 36px; padding: 0 12px; border: 1px solid var(--forest-700); border-radius: 11px; background: var(--paper); color: var(--forest-900); font-size: 12px; font-weight: 800; cursor: pointer; }
+.admin-entry-button.active { border-color: var(--forest-900); background: var(--forest-900); color: white; }
+.system-info-list { margin: 12px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.system-info-list div { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--cream); }
+.system-info-list dt { font-size: 11px; font-weight: 750; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.system-info-list dd { margin: 4px 0 0; font-size: 14px; font-weight: 800; color: var(--forest-950); overflow-wrap: anywhere; }
 .language-toggle { min-width: 42px; height: 34px; border: 1px solid var(--line); border-radius: 11px; background: var(--paper); color: var(--forest-900); font-size: 11px; font-weight: 900; cursor: pointer; }
 .avatar-button, .profile-avatar { display: grid; place-items: center; overflow: hidden; border: 0; border-radius: 50%; background: #ead6d8; color: #7f314a; font-weight: 850; }
 .avatar-button img, .profile-avatar img { width: 100%; height: 100%; display: block; object-fit: cover; }
