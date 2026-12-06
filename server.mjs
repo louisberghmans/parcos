@@ -2664,6 +2664,12 @@ export function createApp(options = {}) {
           return json(res, 200, { members: rows.map(memberJson) });
         }
 
+        if (req.method === "GET" && path === "/api/admin/system-info") {
+          if (session.member.role !== "admin") throw new HttpError(403, "Accès administrateur requis.");
+          const version = typeof APP_VERSION === "string" && APP_VERSION.trim() ? APP_VERSION.trim() : null;
+          return json(res, 200, { system: { version } });
+        }
+
         if (req.method === "POST" && path === "/api/backups/complete") {
           requireCsrf(req, session);
           if (session.member.role !== "admin") throw new HttpError(403, "Accès administrateur requis.");

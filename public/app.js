@@ -43,6 +43,7 @@ const state = {
     philosophies: { fr: "", nl: "", en: "" },
   },
   members: [],
+  systemInfo: { status: "idle", version: null, error: "" },
   page: "today",
   filter: "all",
   eventFilter: "all",
@@ -802,7 +803,7 @@ function renderLogin(error = "") {
       state.parcName = result.parcName;
       if (result.branding) state.branding = { ...state.branding, ...result.branding };
       if (state.setupRequired) return renderSetup();
-      await Promise.all([loadAreas(), loadBeds(), loadEvents(), loadActivities(), loadFeed(), loadNotificationPreferences(), loadTasks(), loadMembers(), loadPublicSiteSettings()]);
+      await Promise.all([loadAreas(), loadBeds(), loadEvents(), loadActivities(), loadFeed(), loadNotificationPreferences(), loadTasks(), loadMembers(), loadPublicSiteSettings(), loadSystemInfo()]);
       renderApp();
       const linkedEventId = Number(new URLSearchParams(location.search).get("event"));
       if (linkedEventId) openEvent(linkedEventId);
@@ -845,7 +846,7 @@ function renderSetup(error = "") {
       const result = await api("/api/setup", { method: "POST", body: JSON.stringify({ parcName: new FormData(event.currentTarget).get("parcName"), areas }) });
       state.setupRequired = result.setupRequired;
       state.parcName = result.parcName;
-      await Promise.all([loadAreas(), loadBeds(), loadEvents(), loadActivities(), loadFeed(), loadNotificationPreferences(), loadTasks(), loadMembers(), loadPublicSiteSettings()]);
+      await Promise.all([loadAreas(), loadBeds(), loadEvents(), loadActivities(), loadFeed(), loadNotificationPreferences(), loadTasks(), loadMembers(), loadPublicSiteSettings(), loadSystemInfo()]);
       renderApp();
       showToast("Votre espace ParcOS est prêt.");
     } catch (setupError) {
@@ -902,7 +903,7 @@ function renderReset(token, error = "") {
       state.member = result.member;
       state.csrfToken = result.csrfToken;
       history.replaceState({}, "", "/");
-      await Promise.all([loadAreas(), loadBeds(), loadEvents(), loadActivities(), loadFeed(), loadNotificationPreferences(), loadTasks(), loadMembers(), loadPublicSiteSettings()]);
+      await Promise.all([loadAreas(), loadBeds(), loadEvents(), loadActivities(), loadFeed(), loadNotificationPreferences(), loadTasks(), loadMembers(), loadPublicSiteSettings(), loadSystemInfo()]);
       renderApp();
       showToast("Votre accès a été renouvelé.");
     } catch (resetError) {
@@ -1490,11 +1491,28 @@ function renderProfile() {
   </section>`;
 }
 
+function renderSystemInfoPanel() {
+  const info = state.systemInfo;
+  let body = `<p class="muted">${t("Chargement de la version du serveur…", "Loading server version…", "Serverversie laden…")}</p>`;
+  let badge = "";
+  if (info.status === "ready" && info.version) {
+    badge = `<span class="count-pill" id="server-version-value">v${escapeHtml(info.version)}</span>`;
+    body = `<p class="muted">${t("Version actuellement exécutée par le serveur ParcOS.", "Version currently running on the ParcOS server.", "Versie die momenteel op de ParcOS-server draait.")}</p>`;
+  } else if (info.status === "unknown") {
+    badge = `<span class="count-pill" id="server-version-value">${t("Inconnue", "Unknown", "Onbekend")}</span>`;
+    body = `<p class="muted">${t("La version du serveur n’a pas pu être déterminée.", "The server version could not be determined.", "De serverversie kon niet worden bepaald.")}</p>`;
+  } else if (info.status === "error") {
+    body = `<p class="form-error" role="alert">${escapeHtml(t("Impossible de charger la version du serveur.", "Unable to load server version.", "Kan de serverversie niet laden."))}${info.error ? ` (${escapeHtml(info.error)})` : ""}</p><button class="button secondary" type="button" id="system-info-retry">${t("Réessayer", "Retry", "Opnieuw proberen")}</button>`;
+  }
+  return `<section class="panel system-info-panel" aria-live="polite"><div class="section-heading compact"><div><p class="eyebrow">${t("Système", "System", "Systeem")}</p><h2>${t("Version du serveur", "Server version", "Serverversie")}</h2></div>${badge}</div>${body}</section>`;
+}
+
 function renderManagement() {
   if (!isCoordinator()) return renderProfile();
   return `<section class="page profile-page">
     <h1>${state.member.role === "admin" ? t("Comptes et paramètres", "Accounts and settings", "Accounts en instellingen") :
       t("Comptes membres", "Member accounts", "Ledenaccounts")}</h1>
+    ${state.member.role === "admin" ? renderSystemInfoPanel() : ""}
     ${isCoordinator() ? `<section class="panel coordinator-panel"><div class="section-heading compact"><div><p class="eyebrow">Coordination</p><h2>Inviter un membre</h2></div></div><p class="muted">Créez un lien valable 7 jours et partagez-le par votre canal habituel.</p><form id="invite-create-form" class="inline-form"><select name="role"><option value="member">Membre</option>${state.member.role === "admin" ? '<option value="coordinator">Coordinateur</option>' : ""}</select><button class="button secondary" type="submit">Créer une invitation</button></form><div id="invite-result"></div></section>
     <section class="panel member-panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Profils", "Profiles", "Profielen")}</p><h2>${t("Les membres", "Members", "Leden")}</h2></div><span class="count-pill">${state.members.length}</span></div><div class="member-list">${state.members.map((member) => `<div class="member-row"><span class="avatar-button">${avatarContent(member)}</span><span><strong>${escapeHtml(member.displayName)}</strong><small>${escapeHtml(roleLabel(member.role))} · @${escapeHtml(member.username)}</small></span><div class="member-admin-actions">${state.member.role === "admin" && member.role !== "admin" ? `<form class="member-role-form" data-member-role-form="${member.id}"><label class="sr-only" for="member-role-${member.id}">${t("Type de membre", "Member type", "Ledentype")}</label><select id="member-role-${member.id}" name="role"><option value="member" ${member.role === "member" ? "selected" : ""}>${t("Membre", "Member", "Lid")}</option><option value="coordinator" ${member.role === "coordinator" ? "selected" : ""}>${t("Coordinateur", "Coordinator", "Coördinator")}</option></select><button class="reset-link-button" type="submit">${t("Enregistrer", "Save", "Opslaan")}</button></form>` : ""}${member.id !== state.member.id && (member.role === "member" || state.member.role === "admin") ? `<button class="reset-link-button" data-reset-member="${member.id}">${t("Nouvel accès", "New access", "Nieuwe toegang")}</button>` : ""}</div></div>`).join("")}</div><div id="reset-result"></div></section>` : ""}
     ${state.member.role === "admin" ? publicSiteAdminSettings() : ""}
@@ -1546,17 +1564,22 @@ function applicationSettingsPanel() {
 }
 
 function bindShell() {
+  document.querySelector("#system-info-retry")?.addEventListener("click", () => {
+    loadSystemInfo();
+  });
   document.querySelector("#workspace-select")?.addEventListener("change", (event) => {
     const workspace = event.target.value;
     localStorage.setItem("parcos_workspace", workspace);
     state.page = { community: "today", contributor: "garden", coordinator: "garden", administration: "management" }[workspace];
     if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+    if (state.page === "management" && state.member?.role === "admin" && state.systemInfo.status === "idle") loadSystemInfo();
     renderApp();
     document.querySelector("#workspace-select")?.focus();
   });
   document.querySelectorAll("[data-page]").forEach((button) => button.addEventListener("click", () => {
     if (agriculturePage(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     state.page = button.dataset.page;
+    if (state.page === "management" && state.member?.role === "admin" && state.systemInfo.status === "idle") loadSystemInfo();
     renderApp();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }));
@@ -1731,6 +1754,23 @@ async function loadPublicSiteSettings() {
   if (state.member?.role !== "admin") return;
   const result = await api("/api/public-site-settings");
   state.publicSite = { ...state.publicSite, ...result.settings };
+}
+
+async function loadSystemInfo() {
+  if (state.member?.role !== "admin") {
+    state.systemInfo = { status: "idle", version: null, error: "" };
+    return;
+  }
+  state.systemInfo = { status: "loading", version: null, error: "" };
+  if (state.page === "management") renderApp();
+  try {
+    const result = await api("/api/admin/system-info");
+    const version = typeof result?.system?.version === "string" && result.system.version.trim() ? result.system.version.trim() : null;
+    state.systemInfo = { status: version ? "ready" : "unknown", version, error: "" };
+  } catch (error) {
+    state.systemInfo = { status: "error", version: null, error: error?.message || "" };
+  }
+  if (state.page === "management") renderApp();
 }
 
 function renderCreateTaskForm() {
@@ -2772,7 +2812,7 @@ async function boot() {
     state.parcName = result.parcName;
     if (result.branding) state.branding = { ...state.branding, ...result.branding };
     if (state.setupRequired) return renderSetup();
-    await Promise.all([loadAreas(), loadBeds(), loadEvents(), loadActivities(), loadFeed(), loadNotificationPreferences(), loadTasks(), loadMembers(), loadPublicSiteSettings()]);
+    await Promise.all([loadAreas(), loadBeds(), loadEvents(), loadActivities(), loadFeed(), loadNotificationPreferences(), loadTasks(), loadMembers(), loadPublicSiteSettings(), loadSystemInfo()]);
     renderApp();
     const eventId = Number(params.get("event"));
     if (eventId) openEvent(eventId);
