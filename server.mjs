@@ -2034,6 +2034,17 @@ export function createApp(options = {}) {
   const secureCookies = options.secureCookies ?? env.PARCOS_COOKIE_SECURE === "true";
   const trustProxy = options.trustProxy ?? env.PARCOS_TRUST_PROXY === "true";
   const configuredBaseUrl = String(options.baseUrl ?? env.PARCOS_BASE_URL ?? "").trim().replace(/\/$/, "");
+  const startedAtMs = Date.now();
+  const rawVersion = options.appVersion ?? APP_VERSION;
+  const buildVersion = typeof rawVersion === "string" && rawVersion.trim() ? rawVersion.trim() : null;
+  const rawCommit = String(options.buildCommit ?? env.PARCOS_COMMIT ?? "").trim();
+  const buildCommit = /^[0-9a-f]{7,40}$/i.test(rawCommit) ? rawCommit.toLowerCase() : null;
+  const rawBuildTime = String(options.buildTime ?? env.PARCOS_BUILD_TIME ?? "").trim();
+  const parsedBuildTime = rawBuildTime && !Number.isNaN(Date.parse(rawBuildTime)) ? new Date(rawBuildTime).toISOString() : null;
+  const buildId = buildVersion && buildCommit
+    ? `${buildVersion}+${buildCommit.slice(0, 12)}`
+    : buildVersion ?? (buildCommit ? `commit-${buildCommit.slice(0, 12)}` : null);
+  const swCacheSuffix = buildId ? buildId.replace(/[^a-zA-Z0-9._+-]/g, "") : "";
   let baseUrl = "";
   if (configuredBaseUrl) {
     const parsedBaseUrl = new URL(configuredBaseUrl);
@@ -2666,8 +2677,19 @@ export function createApp(options = {}) {
 
         if (req.method === "GET" && path === "/api/admin/system-info") {
           if (session.member.role !== "admin") throw new HttpError(403, "Accès administrateur requis.");
-          const version = typeof APP_VERSION === "string" && APP_VERSION.trim() ? APP_VERSION.trim() : null;
-          return json(res, 200, { system: { version } });
+          const schemaRow = db.prepare("select max(version) as version from schema_migrations").get();
+          const schemaVersion = Number.isInteger(schemaRow?.version) ? schemaRow.version : null;
+          const uptimeSeconds = Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000));
+          return json(res, 200, {
+            system: {
+              version: buildVersion,
+              commit: buildCommit,
+              builtAt: parsedBuildTime,
+              buildId,
+              schemaVersion,
+              uptimeSeconds,
+            },
+          });
         }
 
         if (req.method === "POST" && path === "/api/backups/complete") {
@@ -3367,6 +3389,20 @@ export function createApp(options = {}) {
 
       if (path === "/icon.svg") return serveFile(res, moduleDir, "icon.svg", "public, max-age=86400");
       const staticPath = ["/", "/public"].includes(path) ? "index.html" : path.slice(1);
+      if (staticPath === "index.html") {
+        const html = readFileSync(join(publicDir, "index.html"), "utf8");
+        const metaTag = `    <meta name="parcos-build" content="${(buildId ?? "").replaceAll('"', "&quot;")}" />\n  </head>`;
+        const withBuild = html.includes("</head>") ? html.replace("</head>", metaTag) : html;
+        return text(res, 200, withBuild, "text/html; charset=utf-8", { "Cache-Control": "no-cache" });
+      }
+      if (staticPath === "sw.js" && swCacheSuffix) {
+        const swSource = readFileSync(join(publicDir, "sw.js"), "utf8");
+        const coordinated = swSource.replace(
+          /const CACHE = "([^"]+)";/,
+          (_, base) => `const CACHE = "${base}-${swCacheSuffix}";`,
+        );
+        return text(res, 200, coordinated, "application/javascript; charset=utf-8", { "Cache-Control": "no-cache" });
+      }
       return serveFile(res, publicDir, staticPath, "no-cache");
     } catch (error) {
       if (!res.headersSent && error instanceof AgricultureError) {

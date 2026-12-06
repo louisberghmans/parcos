@@ -9,6 +9,7 @@ import { agriculturePage, availableWorkspaces } from "./app/agriculture/workspac
 const app = document.querySelector("#app");
 const modalRoot = document.querySelector("#modal-root");
 const toastRoot = document.querySelector("#toast-root");
+const loadedFrontendBuild = document.querySelector('meta[name="parcos-build"]')?.getAttribute("content")?.trim() || null;
 
 const state = {
   member: null,
@@ -43,7 +44,7 @@ const state = {
     philosophies: { fr: "", nl: "", en: "" },
   },
   members: [],
-  systemInfo: { status: "idle", version: null, error: "" },
+  systemInfo: { status: "idle", version: null, commit: null, builtAt: null, buildId: null, schemaVersion: null, uptimeSeconds: null, error: "" },
   page: "today",
   filter: "all",
   eventFilter: "all",
@@ -1491,20 +1492,50 @@ function renderProfile() {
   </section>`;
 }
 
+function formatUptime(seconds) {
+  if (!Number.isInteger(seconds) || seconds < 0) return null;
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const secs = seconds % 60;
+  if (days > 0) return `${days}${t("j", "d", "d")} ${hours}${t("h", "h", "u")}`;
+  if (hours > 0) return `${hours}${t("h", "h", "u")} ${minutes}m`;
+  if (minutes > 0) return `${minutes}m ${secs}s`;
+  return `${secs}s`;
+}
+
 function renderSystemInfoPanel() {
   const info = state.systemInfo;
+  const unknown = t("Inconnue", "Unknown", "Onbekend");
   let body = `<p class="muted">${t("Chargement de la version du serveur…", "Loading server version…", "Serverversie laden…")}</p>`;
   let badge = "";
-  if (info.status === "ready" && info.version) {
-    badge = `<span class="count-pill" id="server-version-value">v${escapeHtml(info.version)}</span>`;
-    body = `<p class="muted">${t("Version actuellement exécutée par le serveur ParcOS.", "Version currently running on the ParcOS server.", "Versie die momenteel op de ParcOS-server draait.")}</p>`;
-  } else if (info.status === "unknown") {
-    badge = `<span class="count-pill" id="server-version-value">${t("Inconnue", "Unknown", "Onbekend")}</span>`;
-    body = `<p class="muted">${t("La version du serveur n’a pas pu être déterminée.", "The server version could not be determined.", "De serverversie kon niet worden bepaald.")}</p>`;
+  if (info.status === "ready" || info.status === "unknown") {
+    badge = info.version
+      ? `<span class="count-pill" id="server-version-value">v${escapeHtml(info.version)}</span>`
+      : `<span class="count-pill" id="server-version-value">${unknown}</span>`;
+    const commitText = info.commit ? info.commit.slice(0, 12) : unknown;
+    const builtAtText = info.builtAt ? formatDate(info.builtAt) : unknown;
+    const frontendText = loadedFrontendBuild ?? unknown;
+    const schemaText = Number.isInteger(info.schemaVersion) ? `v${info.schemaVersion}` : unknown;
+    const uptimeText = formatUptime(info.uptimeSeconds) ?? unknown;
+    const isStaleClient = Boolean(loadedFrontendBuild && info.buildId && loadedFrontendBuild !== info.buildId);
+    const staleNotice = isStaleClient
+      ? `<p class="form-error" id="stale-client-warning" role="alert">${escapeHtml(t("Les fichiers chargés dans ce navigateur ne correspondent pas à la version active du serveur. Rechargez la page pour actualiser l’interface.", "Client assets loaded in this browser do not match the running server build. Reload to update the interface.", "De geladen browserbestanden komen niet overeen met de actieve serverversie. Herlaad de pagina om bij te werken."))}</p><button class="button secondary" type="button" id="system-info-reload">${t("Recharger l’interface", "Reload interface", "Interface herladen")}</button>`
+      : loadedFrontendBuild && info.buildId
+        ? `<p class="muted" id="client-sync-status">${t("Interface et serveur synchronisés.", "Frontend and server builds match.", "Interface en server komen overeen.")}</p>`
+        : "";
+    body = `<dl class="meta-list system-info-list">
+      <div><dt>${t("Build serveur", "Backend build", "Serverbuild")}</dt><dd id="server-build-id">${escapeHtml(info.buildId ?? unknown)}</dd></div>
+      <div><dt>${t("Commit", "Commit", "Commit")}</dt><dd id="server-build-commit">${escapeHtml(commitText)}</dd></div>
+      <div><dt>${t("Construit le", "Built at", "Gebouwd op")}</dt><dd id="server-build-time">${escapeHtml(builtAtText)}</dd></div>
+      <div><dt>${t("Interface chargée", "Loaded frontend", "Geladen interface")}</dt><dd id="frontend-build-id">${escapeHtml(frontendText)}</dd></div>
+      <div><dt>${t("Schéma SQLite", "Schema migration", "Databankmigratie")}</dt><dd id="server-schema-version">${escapeHtml(schemaText)}</dd></div>
+      <div><dt>${t("Disponibilité", "Uptime", "Looptijd")}</dt><dd id="server-uptime">${escapeHtml(uptimeText)}</dd></div>
+    </dl>${staleNotice}`;
   } else if (info.status === "error") {
     body = `<p class="form-error" role="alert">${escapeHtml(t("Impossible de charger la version du serveur.", "Unable to load server version.", "Kan de serverversie niet laden."))}${info.error ? ` (${escapeHtml(info.error)})` : ""}</p><button class="button secondary" type="button" id="system-info-retry">${t("Réessayer", "Retry", "Opnieuw proberen")}</button>`;
   }
-  return `<section class="panel system-info-panel" aria-live="polite"><div class="section-heading compact"><div><p class="eyebrow">${t("Système", "System", "Systeem")}</p><h2>${t("Version du serveur", "Server version", "Serverversie")}</h2></div>${badge}</div>${body}</section>`;
+  return `<section class="panel system-info-panel" aria-live="polite"><div class="section-heading compact"><div><p class="eyebrow">${t("Système", "System", "Systeem")}</p><h2>${t("Version et build du serveur", "Server version and build", "Serverversie en build")}</h2></div>${badge}</div>${body}</section>`;
 }
 
 function renderManagement() {
@@ -1566,6 +1597,9 @@ function applicationSettingsPanel() {
 function bindShell() {
   document.querySelector("#system-info-retry")?.addEventListener("click", () => {
     loadSystemInfo();
+  });
+  document.querySelector("#system-info-reload")?.addEventListener("click", () => {
+    window.location.reload();
   });
   document.querySelector("#workspace-select")?.addEventListener("change", (event) => {
     const workspace = event.target.value;
@@ -1758,17 +1792,23 @@ async function loadPublicSiteSettings() {
 
 async function loadSystemInfo() {
   if (state.member?.role !== "admin") {
-    state.systemInfo = { status: "idle", version: null, error: "" };
+    state.systemInfo = { status: "idle", version: null, commit: null, builtAt: null, buildId: null, schemaVersion: null, uptimeSeconds: null, error: "" };
     return;
   }
-  state.systemInfo = { status: "loading", version: null, error: "" };
+  state.systemInfo = { status: "loading", version: null, commit: null, builtAt: null, buildId: null, schemaVersion: null, uptimeSeconds: null, error: "" };
   if (state.page === "management") renderApp();
   try {
     const result = await api("/api/admin/system-info");
-    const version = typeof result?.system?.version === "string" && result.system.version.trim() ? result.system.version.trim() : null;
-    state.systemInfo = { status: version ? "ready" : "unknown", version, error: "" };
+    const sys = result?.system ?? {};
+    const version = typeof sys.version === "string" && sys.version.trim() ? sys.version.trim() : null;
+    const commit = typeof sys.commit === "string" && sys.commit.trim() ? sys.commit.trim() : null;
+    const builtAt = typeof sys.builtAt === "string" && sys.builtAt.trim() ? sys.builtAt.trim() : null;
+    const buildId = typeof sys.buildId === "string" && sys.buildId.trim() ? sys.buildId.trim() : null;
+    const schemaVersion = Number.isInteger(sys.schemaVersion) ? sys.schemaVersion : null;
+    const uptimeSeconds = Number.isInteger(sys.uptimeSeconds) ? sys.uptimeSeconds : null;
+    state.systemInfo = { status: version ? "ready" : "unknown", version, commit, builtAt, buildId, schemaVersion, uptimeSeconds, error: "" };
   } catch (error) {
-    state.systemInfo = { status: "error", version: null, error: error?.message || "" };
+    state.systemInfo = { status: "error", version: null, commit: null, builtAt: null, buildId: null, schemaVersion: null, uptimeSeconds: null, error: error?.message || "" };
   }
   if (state.page === "management") renderApp();
 }

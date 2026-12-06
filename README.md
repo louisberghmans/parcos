@@ -26,8 +26,12 @@ docker compose up -d
 
 Open `http://YOUR-SERVER:8080`, sign in as the administrator, and complete the
 one-time setup wizard. It asks for the park name and the areas you want to
-manage. The image is available as `ghcr.io/louisberghmans/parcos:1.4.1` and
-`ghcr.io/louisberghmans/parcos:latest` for amd64 and arm64.
+manage. `compose.yaml` defaults to a pinned release tag (`ghcr.io/louisberghmans/parcos:<version>`, currently `1.5.0`) rather than floating `latest`, so upgrades stay deliberate; set `PARCOS_IMAGE` in `.env` to choose another published tag or digest for amd64/arm64.
+
+To verify the running server build after an upgrade, sign in as an administrator
+and inspect **Administration → Server version and build** (shows backend version,
+embedded commit/build timestamp when built from CI, loaded frontend build ID,
+SQLite schema migration level, and uptime).
 
 Administrators can configure the welcome, Today, and event images from
 **Profile > App images**. These images are stored in the persistent data volume
@@ -38,10 +42,10 @@ automated translator is configured, administrators can use the timestamped
 JSON export/import flow described in
 [docs/multilingual-content-workflow.md](docs/multilingual-content-workflow.md).
 
-To build locally instead:
+To build locally instead (optionally embedding commit and UTC build timestamp):
 
 ```sh
-docker compose build
+docker compose build --build-arg PARCOS_COMMIT="$(git rev-parse HEAD)" --build-arg PARCOS_BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 docker compose up -d
 ```
 

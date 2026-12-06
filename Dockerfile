@@ -1,16 +1,22 @@
 FROM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
 
 ARG PARCOS_VERSION=1.5.0
+ARG PARCOS_COMMIT=""
+ARG PARCOS_BUILD_TIME=""
 LABEL org.opencontainers.image.title="ParcOS" \
       org.opencontainers.image.description="Self-hosted operating app for community parks and gardens" \
       org.opencontainers.image.source="https://github.com/louisberghmans/parcos" \
       org.opencontainers.image.licenses="GPL-3.0-or-later" \
-      org.opencontainers.image.version="${PARCOS_VERSION}"
+      org.opencontainers.image.version="${PARCOS_VERSION}" \
+      org.opencontainers.image.revision="${PARCOS_COMMIT}" \
+      org.opencontainers.image.created="${PARCOS_BUILD_TIME}"
 
 WORKDIR /app
 ENV NODE_ENV=production \
     PORT=3000 \
-    PARCOS_DATA_DIR=/data
+    PARCOS_DATA_DIR=/data \
+    PARCOS_COMMIT="${PARCOS_COMMIT}" \
+    PARCOS_BUILD_TIME="${PARCOS_BUILD_TIME}"
 
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts \
