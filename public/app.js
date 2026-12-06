@@ -1615,8 +1615,7 @@ function renderManagement() {
     content = renderDiagnosticsPanel();
   }
   return `<section class="page profile-page admin-page">
-    <p class="eyebrow">${t("Administration", "Administration", "Beheer")}</p>
-    <h1>${t("Administration", "Administration", "Beheer")}</h1>
+    <header class="ui-page-head"><div><p class="eyebrow">${t("Administration", "Administration", "Beheer")}</p><h1>${t("Administration", "Administration", "Beheer")}</h1></div></header>
     <nav class="filter-row admin-section-nav" aria-label="${t("Sections d’administration", "Administration sections", "Beheersecties")}">
       ${sections.map(([id, label]) => `<button type="button" data-admin-section="${id}" class="${active === id ? "active" : ""}" aria-current="${active === id ? "page" : "false"}">${escapeHtml(label)}</button>`).join("")}
     </nav>
