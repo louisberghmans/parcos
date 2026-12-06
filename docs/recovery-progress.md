@@ -9,7 +9,8 @@ Branch: `fix/g01-server-version` (worktree `C:\Users\Louis\Documents\ParcOS-reco
 | G04 | PASS | `public/styles.css`, `public/app.js`, `docs/design-system.md`, Edge 1440×900 & 375×812. | Complete. |
 | G05 | PASS | `public/app/navigation.js`, `public/app.js`, `public/sw.js`, `tests/navigation.test.mjs` (4/4 pass). | Complete. |
 | G06 | PASS | `public/app.js`, `public/styles.css`, `tests/navigation.test.mjs`, Edge 1440×900 & 375×812. | Complete. |
-| G07 | PASS | `public/app.js` (separated `renderCommunityFeed` `#/feed`, `renderContributorToday` `#/today`, `renderCoordinatorOverview` `#/coordinator`), `tests/task-group.test.mjs` & `tests/navigation.test.mjs` (7/7 pass), Edge 1440×900 & 375×812 (member claims task without seeing feed, 0 overflow, 0 errors, 2 screenshots). | Execute G08. |
+| G07 | PASS | `public/app.js`, `tests/task-group.test.mjs`, Edge 1440×900 & 375×812 (2 screenshots). | Complete. |
+| G08 | PASS | `public/app/agriculture/agriculture.css`, `public/styles.css` (consolidated agricultural cards, fields, SVG garden map, print rules onto shared ParcOS tokens; polished mobile topbar & link-buttons), `tests/agriculture.test.mjs` (6/6 pass). | Execute G09. |
 
 ## Owner decisions (only explicit changes to defaults)
 - None yet.

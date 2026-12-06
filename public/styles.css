@@ -98,7 +98,7 @@ input, select { height: 48px; padding: 0 13px; }
 input[type="file"] { height: auto; min-height: 48px; padding: 7px; color: var(--muted); }
 input[type="file"]::file-selector-button { min-height: 32px; margin-right: 10px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--forest-100); color: var(--forest-900); font-weight: 850; cursor: pointer; }
 textarea { min-height: 95px; padding: 12px 13px; resize: vertical; }
-.button { min-height: 46px; padding: 0 18px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 13px; font-weight: 800; cursor: pointer; }
+.button { min-height: 46px; padding: 0 18px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 13px; font-weight: 800; text-decoration: none; cursor: pointer; }
 .button:disabled { opacity: .55; cursor: wait; }
 .button.primary { background: var(--forest-900); color: white; box-shadow: 0 8px 20px rgba(23,63,50,.16); }
 .button.secondary { background: var(--forest-100); color: var(--forest-900); }
@@ -633,6 +633,12 @@ textarea { min-height: 95px; padding: 12px 13px; resize: vertical; }
 .nav-item.active { background: var(--forest-900); color: white; }
 .nav-pill-badge { min-width: 22px; height: 22px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: var(--radius-pill); background: #b94932; color: white; font-size: 11px; font-style: normal; font-weight: 800; }
 .avatar-button.active { outline: 2px solid var(--forest-900); outline-offset: 2px; }
+
+@media (max-width: 640px) {
+  .mobile-brand span:last-child { display: none; }
+  .topbar { padding-inline: 12px; gap: 8px; }
+  .admin-entry-button { padding: 0 9px; font-size: 11px; }
+}
 
 @media (min-width: 960px) {
   .app-shell.has-sidebar { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); align-items: start; }
