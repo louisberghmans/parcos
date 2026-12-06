@@ -2,6 +2,7 @@ import { catalogue as agriculturalCatalogue } from "../agriculture/catalogue.mjs
 import { evaluateRecipeTypicalAvailability } from "./agriculture-adapter.mjs";
 import { RECIPE_BUNDLE_SCHEMA_VERSION, SEASONS, SUPPORTED_LOCALES } from "./constants.mjs";
 import { computeBundleChecksum } from "./curation.mjs";
+import { exportRecipeTranslations, importRecipeTranslations } from "./translation-exchange.mjs";
 import {
   applyRecipeReviewTransition,
   getRecipeByKey,
@@ -104,6 +105,40 @@ export async function recipesRoute({ db, req, path, url, session, readJson, requ
       ? db.prepare("select count(*) as cnt from recipes where workflow_status = 'submitted'").get()?.cnt ?? 0
       : 0;
     return json(resSafe(), 200, { recipes: items, ingredientReferences, pendingReviewCount });
+  }
+
+  // GET /api/recipes/translations/export (coordinator/admin only)
+  if (req.method === "GET" && path === "/api/recipes/translations/export") {
+    if (!canRoleReview(actor.role)) throw new HttpError(403, "Accès coordinateur ou administrateur requis.");
+    const approved = listRecipes(db, { actor, status: "approved", collection: "all" });
+    const exported = exportRecipeTranslations({ catalogueVersion: "live", recipes: approved });
+    return json(resSafe(), 200, exported);
+  }
+
+  // POST /api/recipes/translations/import (coordinator/admin only + CSRF)
+  if (req.method === "POST" && path === "/api/recipes/translations/import") {
+    requireCsrf();
+    if (!canRoleReview(actor.role)) throw new HttpError(403, "Accès coordinateur ou administrateur requis.");
+    const body = await readJson();
+    const approved = listRecipes(db, { actor, status: "approved", collection: "all" });
+    let result;
+    try {
+      result = importRecipeTranslations({ catalogueVersion: "live", recipes: approved }, body, {
+        markAsReviewed: Boolean(body?.markAsReviewed),
+        provenance: "coordinator_translation_import",
+      });
+    } catch (err) {
+      throw new HttpError(400, err.message);
+    }
+    const updateRev = db.prepare("update recipe_revisions set locales_json = ?, food_safety_note_json = ? where id = ?");
+    for (const updated of result.bundle.recipes) {
+      updateRev.run(
+        JSON.stringify(updated.content.locales),
+        updated.content.foodSafetyNote ? JSON.stringify(updated.content.foodSafetyNote) : null,
+        updated.revisionId,
+      );
+    }
+    return json(resSafe(), 200, { summary: result.summary });
   }
 
   // GET /api/recipes/export-public (admin only)

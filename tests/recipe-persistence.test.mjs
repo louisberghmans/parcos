@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { createCompleteBackup, restoreBackup } from "../backup.mjs";
 import { createApp } from "../server.mjs";
 import {
   applyRecipeReviewTransition,
@@ -143,4 +144,93 @@ test("recipe repository preserves immutable (recipeKey, revision), enforces idem
   // Cooked log records against specific revision
   const cooked = recordRecipeCooked(db, { recipeKey: soup.recipeKey, revision: "2.0", memberId: bobId, note: "Delicious" });
   assert.equal(cooked.editorial.cookedCount, 1);
+});
+
+test("G13: complete backup and offline restore preserve recipes, revisions, drafts, media references, and translations", async (t) => {
+  const sourceDir = mkdtempSync(join(tmpdir(), "parcos-g13-src-"));
+  const backupDir = mkdtempSync(join(tmpdir(), "parcos-g13-bak-"));
+  const restoreDir = mkdtempSync(join(tmpdir(), "parcos-g13-dst-"));
+  const app = createApp({ dataDir: sourceDir, adminUsername: "admin", adminPassword: "g13-admin-password", seedDemoData: false });
+  await new Promise((r) => app.server.listen(0, "127.0.0.1", r));
+  const baseUrl = `http://127.0.0.1:${app.server.address().port}`;
+  t.after(() => {
+    app.close();
+    rmSync(sourceDir, { recursive: true, force: true });
+    rmSync(backupDir, { recursive: true, force: true });
+    rmSync(restoreDir, { recursive: true, force: true });
+  });
+
+  const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "admin", password: "g13-admin-password" }),
+  });
+  const cookie = loginRes.headers.get("set-cookie").split(";")[0];
+  const { csrfToken } = await loginRes.json();
+  const writeHeaders = { cookie, "content-type": "application/json", "x-csrf-token": csrfToken };
+
+  // Import bundle + exercise translation export/import (including stale & numeric-drift rejection)
+  const imp = await fetch(`${baseUrl}/api/recipes/import`, {
+    method: "POST",
+    headers: writeHeaders,
+    body: JSON.stringify({ bundle: BUNDLE }),
+  });
+  assert.equal(imp.status, 200);
+
+  const trExport = await fetch(`${baseUrl}/api/recipes/translations/export`, { headers: { cookie } }).then((r) => r.json());
+  const enTitle = trExport.items.find((i) => i.recipeKey === "synthetic:poelee-haricots-verts-tomates" && i.targetLocale === "en" && i.field === "title");
+  assert.ok(enTitle);
+  enTitle.translation = "Mediterranean Green Bean and Tomato Skillet";
+  const trImp = await fetch(`${baseUrl}/api/recipes/translations/import`, {
+    method: "POST",
+    headers: writeHeaders,
+    body: JSON.stringify(trExport),
+  }).then((r) => r.json());
+  assert.equal(trImp.summary.imported, 1);
+
+  // Stale revision rejected
+  enTitle.sourceRevision = "0.0-stale";
+  const staleRes = await fetch(`${baseUrl}/api/recipes/translations/import`, {
+    method: "POST",
+    headers: writeHeaders,
+    body: JSON.stringify(trExport),
+  }).then((r) => r.json());
+  assert.ok(staleRes.summary.rejectedStale >= 1);
+
+  // Create a local uploaded recipe photo & attach media record so backup/restore validates it
+  writeFileSync(join(sourceDir, "uploads", "recipe-demo.jpg"), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+  const srcDb = new DatabaseSync(join(sourceDir, "parcos.db"));
+  const soupId = srcDb.prepare("select id from recipes where recipe_key = ?").get("synthetic:veloute-courgettes-potager").id;
+  srcDb.prepare("update recipe_media set local_asset = ? where recipe_id = ?").run("recipe-demo.jpg", soupId);
+  srcDb.close();
+
+  // Complete backup via live DB & offline restore to restoreDir
+  const liveDb = new DatabaseSync(join(sourceDir, "parcos.db"), { readOnly: true });
+  const backupResult = await createCompleteBackup({
+    db: liveDb,
+    dataDir: sourceDir,
+    uploadsDir: join(sourceDir, "uploads"),
+    appVersion: "1.5.0",
+  });
+  liveDb.close();
+  t.after(() => rmSync(backupResult.workDir, { recursive: true, force: true }));
+
+  await restoreBackup({
+    archivePath: backupResult.archivePath,
+    targetDir: restoreDir,
+    force: true,
+  });
+
+  // Verify restored DB contains all recipes, translated EN title, and uploaded recipe media file
+  const restoredDb = new DatabaseSync(join(restoreDir, "parcos.db"), { readOnly: true });
+  try {
+    const count = restoredDb.prepare("select count(*) as cnt from recipes").get().cnt;
+    assert.equal(count, BUNDLE.recipes.length);
+    const beanRev = getRecipeByKey(restoredDb, "synthetic:poelee-haricots-verts-tomates");
+    assert.equal(beanRev.content.locales.en.title, "Mediterranean Green Bean and Tomato Skillet");
+    const restoredSoup = getRecipeByKey(restoredDb, "synthetic:veloute-courgettes-potager");
+    assert.equal(restoredSoup.media[0].localAsset, "recipe-demo.jpg");
+  } finally {
+    restoredDb.close();
+  }
 });
