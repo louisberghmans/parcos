@@ -4,7 +4,7 @@ import { mountGarden } from "./app/agriculture/garden.js";
 import { mountCultivation } from "./app/agriculture/cultivation.js";
 import { mountOccupancy, mountOperations } from "./app/agriculture/operations.js";
 import { mountSuppliers } from "./app/agriculture/suppliers.js";
-import { agriculturePage, availableWorkspaces } from "./app/agriculture/workspaces.js";
+import { availableWorkspaces, defaultHashForWorkspace, legacyPageToHash, resolveRoute, workspaceNavItems } from "./app/navigation.js";
 
 const app = document.querySelector("#app");
 const modalRoot = document.querySelector("#modal-root");
@@ -1076,38 +1076,89 @@ function shell(content) {
   </div>`;
 }
 
+function navigateToHash(hash) {
+  const target = hash.startsWith("#") ? hash : `#${hash}`;
+  if (location.hash === target) {
+    renderApp();
+    return;
+  }
+  location.hash = target;
+}
+
+function renderRouteError(kind, route) {
+  if (kind === "denied") {
+    return `<section class="page profile-page"><div class="panel" role="alert"><p class="eyebrow">${t("Accès restreint", "Restricted access", "Beperkte toegang")}</p><h1>${t("Accès non autorisé", "Access denied", "Geen toegang")}</h1><p class="muted">${t("Votre rôle actuel ne permet pas d’ouvrir cette page. Les autorisations sont vérifiées côté serveur.", "Your current role cannot open this page. Permissions are enforced server-side.", "Uw huidige rol heeft geen toegang tot deze pagina. Rechten worden op de server gecontroleerd.")}</p><button class="button secondary" type="button" data-route-hash="${defaultHashForWorkspace(activeWorkspace(), state.member.role)}">${t("Retour à l’accueil", "Back to start", "Terug naar start")}</button></div></section>`;
+  }
+  return `<section class="page profile-page"><div class="panel" role="status"><p class="eyebrow">${t("Navigation", "Navigation", "Navigatie")}</p><h1>${t("Page introuvable", "Page not found", "Pagina niet gevonden")}</h1><p class="muted">${escapeHtml(route?.canonicalHash || "")}</p><button class="button secondary" type="button" data-route-hash="${defaultHashForWorkspace(activeWorkspace(), state.member.role)}">${t("Retour à l’accueil", "Back to start", "Terug naar start")}</button></div></section>`;
+}
+
+function activeWorkspace() {
+  const allowed = availableWorkspaces(state.member?.role);
+  const saved = localStorage.getItem("parcos_workspace");
+  return allowed.includes(saved) ? saved : "community";
+}
+
 function renderApp() {
   if (!state.member) return renderLogin();
   if (state.setupRequired) return renderSetup();
-  const route = agriculturePage(location.hash);
-  const page = route ? '<section id="agriculture-page" class="page agriculture-page"></section>' :
-    state.page === "agenda" ? renderAgenda() : state.page === "garden" ? renderGarden() : state.page === "profile" ? renderProfile() :
-      state.page === "management" ? renderManagement() : renderToday();
-  app.innerHTML = shell(page);
+  const route = resolveRoute(location.hash, state.member.role, activeWorkspace());
+  if (route.status === "ok" && route.workspace && availableWorkspaces(state.member.role).includes(route.workspace)) {
+    localStorage.setItem("parcos_workspace", route.workspace);
+  }
+  if (route.status === "ok" && route.handler === "admin") {
+    state.adminSection = route.params.section || "system";
+    if ((state.adminSection === "system" || state.adminSection === "diagnostics") && state.systemInfo.status === "idle") {
+      loadSystemInfo();
+    }
+  }
+  const agHandlers = new Set(["catalogue", "catalogue-admin", "garden-plan", "batches", "occupancy", "operations", "suppliers"]);
+  const isAg = route.status === "ok" && agHandlers.has(route.handler);
+  state.page = route.status === "ok" ? (route.handler === "admin" ? "management" : route.handler) : "error";
+  let page = "";
+  if (route.status !== "ok") {
+    page = renderRouteError(route.status, route);
+  } else if (isAg) {
+    page = '<section id="agriculture-page" class="page agriculture-page"></section>';
+  } else if (route.handler === "agenda") {
+    page = renderAgenda();
+  } else if (route.handler === "garden") {
+    page = renderGarden();
+  } else if (route.handler === "profile") {
+    page = renderProfile();
+  } else if (route.handler === "management" || route.handler === "admin") {
+    page = renderManagement();
+  } else if (route.handler === "recipes" || route.handler === "recipe-detail" || route.handler === "recipe-contribute" || route.handler === "recipe-review") {
+    page = `<section class="page profile-page"><div class="panel"><p class="eyebrow">${t("Recettes", "Recipes", "Recepten")}</p><h1>${t("Carnet de recettes", "Cookbook", "Kookboek")}</h1><p class="muted">${t("L’intégration complète des recettes arrive à l’étape suivante.", "Full recipe integration is being wired in the next milestone.", "De volledige receptenintegratie volgt in de volgende stap.")}</p></div></section>`;
+  } else {
+    page = renderToday();
+  }
+  app.innerHTML = shell(page, route);
   bindShell();
   applyTranslations(app);
   const agricultureRoot = document.querySelector("#agriculture-page");
-  if (route === "occupancy") {
-    mountOccupancy(agricultureRoot, { api, t, escapeHtml, locale: currentLocale(), areas: state.areas });
-  } else if (route === "operations") {
-    mountOperations(agricultureRoot, { api, t, escapeHtml, locale: currentLocale(), refreshTasks: loadTasks });
-  } else if (route === "suppliers") {
-    mountSuppliers(agricultureRoot, { api, t, escapeHtml, locale: currentLocale() });
-  } else if (route === "garden-plan") {
-    mountGarden(agricultureRoot, {
-      api, t, escapeHtml, manage: isCoordinator(), areas: state.areas, beds: state.beds,
-      bedId: Number(location.hash.split("/")[3]) || null, openBed,
-    });
-  } else if (route === "batches") {
-    mountCultivation(agricultureRoot, {
-      api, t, escapeHtml, locale: currentLocale(), manage: isCoordinator(), beds: state.beds,
-      id: location.hash.split("/")[2] ?? null, compressPhoto,
-    });
-  } else if (route) {
-    mountCatalogue(agricultureRoot, {
-      api, t, escapeHtml, locale: currentLocale(), manage: route === "catalogue-admin",
-      cropId: route === "catalogue" ? location.hash.split("/")[2] : null,
-    });
+  if (isAg && agricultureRoot) {
+    if (route.handler === "occupancy") {
+      mountOccupancy(agricultureRoot, { api, t, escapeHtml, locale: currentLocale(), areas: state.areas });
+    } else if (route.handler === "operations") {
+      mountOperations(agricultureRoot, { api, t, escapeHtml, locale: currentLocale(), refreshTasks: loadTasks });
+    } else if (route.handler === "suppliers") {
+      mountSuppliers(agricultureRoot, { api, t, escapeHtml, locale: currentLocale() });
+    } else if (route.handler === "garden-plan") {
+      mountGarden(agricultureRoot, {
+        api, t, escapeHtml, manage: isCoordinator(), areas: state.areas, beds: state.beds,
+        bedId: route.params.bedId ?? null, openBed,
+      });
+    } else if (route.handler === "batches") {
+      mountCultivation(agricultureRoot, {
+        api, t, escapeHtml, locale: currentLocale(), manage: isCoordinator(), beds: state.beds,
+        id: route.params.id ?? null, compressPhoto,
+      });
+    } else {
+      mountCatalogue(agricultureRoot, {
+        api, t, escapeHtml, locale: currentLocale(), manage: route.handler === "catalogue-admin",
+        cropId: route.handler === "catalogue" ? route.params.cropId : null,
+      });
+    }
   }
 }
 
@@ -1667,16 +1718,15 @@ function bindShell() {
   document.querySelector("#admin-entry")?.addEventListener("click", () => {
     if (state.member?.role !== "admin") return;
     localStorage.setItem("parcos_workspace", "administration");
-    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
-    state.page = "management";
-    if (state.systemInfo.status === "idle") loadSystemInfo();
-    renderApp();
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    navigateToHash(`#/admin/${state.adminSection || "system"}`);
   });
+  document.querySelectorAll("[data-route-hash]").forEach((button) => button.addEventListener("click", () => {
+    navigateToHash(button.dataset.routeHash);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }));
   document.querySelectorAll("[data-admin-section]").forEach((button) => button.addEventListener("click", () => {
     state.adminSection = button.dataset.adminSection;
-    if ((state.adminSection === "system" || state.adminSection === "diagnostics") && state.systemInfo.status === "idle") loadSystemInfo();
-    renderApp();
+    navigateToHash(`#/admin/${state.adminSection}`);
   }));
   document.querySelector("#system-info-retry")?.addEventListener("click", () => {
     loadSystemInfo();
@@ -1687,17 +1737,11 @@ function bindShell() {
   document.querySelector("#workspace-select")?.addEventListener("change", (event) => {
     const workspace = event.target.value;
     localStorage.setItem("parcos_workspace", workspace);
-    state.page = { community: "today", contributor: "garden", coordinator: "garden", administration: "management" }[workspace];
-    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
-    if (state.page === "management" && state.member?.role === "admin" && state.systemInfo.status === "idle") loadSystemInfo();
-    renderApp();
+    navigateToHash(defaultHashForWorkspace(workspace, state.member.role));
     document.querySelector("#workspace-select")?.focus();
   });
   document.querySelectorAll("[data-page]").forEach((button) => button.addEventListener("click", () => {
-    if (agriculturePage(location.hash)) history.replaceState(null, "", location.pathname + location.search);
-    state.page = button.dataset.page;
-    if (state.page === "management" && state.member?.role === "admin" && state.systemInfo.status === "idle") loadSystemInfo();
-    renderApp();
+    navigateToHash(legacyPageToHash(button.dataset.page, state.member.role));
     window.scrollTo({ top: 0, behavior: "smooth" });
   }));
   document.querySelectorAll("[data-filter-link]").forEach((button) => button.addEventListener("click", () => {

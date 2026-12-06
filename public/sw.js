@@ -1,5 +1,5 @@
-const CACHE = "parcos-shell-v16";
-const SHELL = ["/", "/styles.css", "/app.js", "/app/tasks/task-group.js", "/icon.svg", "/manifest.webmanifest",
+const CACHE = "parcos-shell-v17";
+const SHELL = ["/", "/styles.css", "/app.js", "/app/navigation.js", "/app/tasks/task-group.js", "/icon.svg", "/manifest.webmanifest",
   "/app/agriculture/catalogue.js", "/app/agriculture/forms.js", "/app/agriculture/workspaces.js", "/app/agriculture/agriculture.css",
   "/app/agriculture/garden.js", "/app/agriculture/cultivation.js", "/app/agriculture/labels.js",
   "/app/agriculture/operations.js", "/app/agriculture/suppliers.js"];
