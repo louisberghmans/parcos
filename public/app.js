@@ -1175,8 +1175,12 @@ function renderApp() {
     page = renderManagement();
   } else if (route.handler === "recipes" || route.handler === "recipe-detail" || route.handler === "recipe-contribute" || route.handler === "recipe-review") {
     page = `<section class="page profile-page"><div class="panel"><p class="eyebrow">${t("Recettes", "Recipes", "Recepten")}</p><h1>${t("Carnet de recettes", "Cookbook", "Kookboek")}</h1><p class="muted">${t("L’intégration complète des recettes arrive à l’étape suivante.", "Full recipe integration is being wired in the next milestone.", "De volledige receptenintegratie volgt in de volgende stap.")}</p></div></section>`;
+  } else if (route.handler === "feed") {
+    page = renderCommunityFeed();
+  } else if (route.handler === "coordinator-overview") {
+    page = renderCoordinatorOverview();
   } else {
-    page = renderToday();
+    page = renderContributorToday();
   }
   app.innerHTML = shell(page, route);
   bindShell();
@@ -1217,40 +1221,63 @@ window.addEventListener("hashchange", () => {
   }
 });
 
-function renderToday() {
-  const harvest = state.beds.filter((bed) => bed.status === "harvest");
-  const attention = state.beds.filter((bed) => ["clear", "unknown"].includes(bed.status));
-  const noPhoto = state.beds.filter((bed) => !bed.photoUrl).length;
+function renderCommunityFeed() {
   const nextEvent = state.events.find((event) => new Date(event.endsAt) >= new Date() && event.state === "published");
   const locale = dateLocaleTag();
-  const bedWord = (count) => t(`planche${count === 1 ? "" : "s"}`, `bed${count === 1 ? "" : "s"}`, `bed${count === 1 ? "" : "den"}`);
-  const zoneWord = (count) => t(`zone${count === 1 ? "" : "s"}`, `zone${count === 1 ? "" : "s"}`, `zone${count === 1 ? "" : "s"}`);
+  return `<section class="page today-page community-feed-page">
+    <div class="welcome-row feed-welcome"><div><p class="eyebrow">${t("Communauté · Fil d’actualité", "Community · Newsfeed", "Gemeenschap · Nieuwsfeed")}</p><h1>${t("Le jardin en direct", "The garden live", "De tuin live")}</h1></div><span class="date-badge">${escapeHtml(new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short" }).format(new Date()))}</span></div>
+    ${renderFeedComposer()}
+    <div class="feed-list">${state.feed.length ? state.feed.map(feedPostCard).join("") : `<div class="empty-state feed-empty"><strong>${t("La conversation commence ici.", "The conversation starts here.", "Het gesprek begint hier.")}</strong><p>${t("Partagez une nouvelle, une question ou une photo du jardin.", "Share an update, a question, or a garden photo.", "Deel een update, een vraag of een foto uit de tuin.")}</p></div>`}</div>
+    <div class="section-heading"><div><p class="eyebrow">${t("Prochain rendez-vous", "Next gathering", "Volgende bijeenkomst")}</p><h2>${t("À l’agenda", "On the calendar", "Op de agenda")}</h2></div><a class="text-link" href="#/agenda">${t("Tout voir", "View all", "Alles bekijken")}</a></div>
+    ${nextEvent ? compactEventCard(nextEvent) : `<div class="empty-state compact"><strong>${t("Rien de prévu pour le moment", "Nothing planned yet", "Nog niets gepland")}</strong><p>${t("Les prochains rendez-vous apparaîtront ici.", "Upcoming gatherings will appear here.", "Komende bijeenkomsten verschijnen hier.")}</p></div>`}
+    <div class="button-row" style="margin-top:18px"><a class="button secondary" href="#/recipes">${t("Carnet de recettes", "Cookbook", "Kookboek")}</a><a class="button ghost" href="#/today">${t("Voir les tâches du jour", "Open contributor tasks", "Taken van vandaag bekijken")}</a></div>
+  </section>`;
+}
+
+function renderContributorToday() {
+  const harvest = state.beds.filter((bed) => bed.status === "harvest");
+  const locale = dateLocaleTag();
   const assignedTasks = state.tasks.filter((task) => task.status === "claimed" && task.claimedBy?.id === state.member.id);
   const urgentTasks = state.tasks.filter((task) => task.status === "open" && task.priority === "urgent");
   const availableTasks = state.tasks.filter((task) => task.status === "open" && task.priority !== "urgent");
   const hasDailyTasks = assignedTasks.length || urgentTasks.length || availableTasks.length;
-  return `<section class="page today-page">
-    <div class="welcome-row feed-welcome"><div><p class="eyebrow">${t("Bonjour", "Hello", "Hallo")} ${escapeHtml(state.member.displayName.split(" ")[0])}</p><h1>${t("Le jardin en direct", "The garden live", "De tuin live")}</h1></div><span class="date-badge">${escapeHtml(new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short" }).format(new Date()))}</span></div>
-    ${renderFeedComposer()}
-    <div class="feed-list">${state.feed.length ? state.feed.map(feedPostCard).join("") : `<div class="empty-state feed-empty"><strong>${t("La conversation commence ici.", "The conversation starts here.", "Het gesprek begint hier.")}</strong><p>${t("Partagez une nouvelle, une question ou une photo du jardin.", "Share an update, a question, or a garden photo.", "Deel een update, een vraag of een foto uit de tuin.")}</p></div>`}</div>
-    <div class="section-heading task-heading next-actions-heading"><div><p class="eyebrow">${t("Ensuite", "Next", "Hierna")}</p><h2>${t("Prochaines actions", "Next actions", "Volgende acties")}</h2></div>${isCoordinator() ? `<button class="button secondary compact-button" id="create-task" type="button">+ ${t("Tâche", "Task", "Taak")}</button>` : ""}</div>
+  return `<section class="page today-page contributor-today-page">
+    <div class="welcome-row"><div><p class="eyebrow">${t("Contribution · Aujourd’hui", "Contributor · Today", "Bijdragen · Vandaag")}</p><h1>${t("Que faire au jardin ?", "What needs doing?", "Wat te doen in de tuin?")}</h1></div><span class="date-badge">${escapeHtml(new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short" }).format(new Date()))}</span></div>
+    <button class="quick-log-card" data-quick-log="true" type="button" style="margin-top:16px"><span>+</span><strong>${t("Journal rapide", "Quick log", "Snel loggen")}</strong><small>${t("Enregistrer un arrosage, semis, récolte ou observation", "Record watering, sowing, harvest, or observation", "Water geven, zaaien, oogst of observatie vastleggen")}</small></button>
+    <div class="section-heading task-heading next-actions-heading"><div><p class="eyebrow">${t("Tâches", "Tasks", "Taken")}</p><h2>${t("Prochaines actions", "Next actions", "Volgende acties")}</h2></div>${isCoordinator() ? `<button class="button secondary compact-button" id="create-task" type="button">+ ${t("Tâche", "Task", "Taak")}</button>` : ""}</div>
     <div class="today-task-board">
       ${assignedTasks.length ? taskGroup(t("Mes tâches", "My tasks", "Mijn taken"), assignedTasks, "assigned") : ""}
       ${urgentTasks.length ? taskGroup(t("Urgent", "Urgent", "Dringend"), urgentTasks, "urgent") : ""}
       ${availableTasks.length ? taskGroup(t("Disponible", "Available", "Beschikbaar"), availableTasks, "available") : ""}
       ${!hasDailyTasks ? `<div class="empty-state compact"><strong>${t("Aucune tâche ouverte", "No open tasks", "Geen open taken")}</strong><p>${t("Le travail disponible apparaîtra ici.", "Available work will appear here.", "Beschikbaar werk verschijnt hier.")}</p></div>` : ""}
     </div>
-    <article class="hero-card home-garden-summary">${brandingImage("today", "hero-card-image")}<div><span class="hero-kicker">${t("Le potager aujourd’hui", "The garden today", "De tuin vandaag")}</span><h2>${harvest.length} ${bedWord(harvest.length)} ${t("à récolter", "ready to harvest", "te oogsten")}</h2><p>${attention.length} ${zoneWord(attention.length)} ${t(`demande${attention.length === 1 ? "" : "nt"} de l’attention.`, `${attention.length === 1 ? "needs" : "need"} attention.`, `${attention.length === 1 ? "heeft" : "hebben"} aandacht nodig.`)}</p><button class="button light" data-page="garden">${t("Voir les planches", "View beds", "Bedden bekijken")}</button></div></article>
-    <div class="section-heading"><div><p class="eyebrow">${t("Prochain rendez-vous", "Next gathering", "Volgende bijeenkomst")}</p><h2>${t("À l’agenda", "On the calendar", "Op de agenda")}</h2></div><button class="text-link" data-page="agenda">${t("Tout voir", "View all", "Alles bekijken")}</button></div>
-    ${nextEvent ? compactEventCard(nextEvent) : `<div class="empty-state"><strong>${t("Rien de prévu pour le moment", "Nothing planned yet", "Nog niets gepland")}</strong><p>${t("Les prochains rendez-vous apparaîtront ici.", "Upcoming gatherings will appear here.", "Komende bijeenkomsten verschijnen hier.")}</p></div>`}
-    <div class="section-heading"><div><p class="eyebrow">${t("En un coup d’œil", "At a glance", "In een oogopslag")}</p><h2>${t("État du potager", "Garden status", "Status van de tuin")}</h2></div></div>
+    <div class="section-heading" style="margin-top:28px"><div><p class="eyebrow">${t("Sur le terrain", "In the field", "Op het terrein")}</p><h2>${t("Accès rapides", "Quick access", "Snelle toegang")}</h2></div></div>
+    <div class="button-row"><a class="button secondary" href="#/garden">${t("Planches", "Garden beds", "Bedden")}</a><a class="button secondary" href="#/garden-plan">${t("Plan du jardin", "Garden map", "Tuinplan")}</a><a class="button ghost" href="#/batches">${t("Lots de culture", "Batches", "Teeltpartijen")}</a></div>
+    ${harvest.length ? `<div class="section-heading compact" style="margin-top:24px"><div><p class="eyebrow">${t("Récolte ouverte", "Harvest open", "Oogst open")}</p><h2>${t("Prêt maintenant", "Ready now", "Nu klaar")}</h2></div></div><div class="mini-bed-list">${harvest.slice(0, 4).map(miniBed).join("")}</div>` : ""}
+  </section>`;
+}
+
+function renderCoordinatorOverview() {
+  const harvest = state.beds.filter((bed) => bed.status === "harvest");
+  const attention = state.beds.filter((bed) => ["clear", "unknown"].includes(bed.status));
+  const noPhoto = state.beds.filter((bed) => !bed.photoUrl).length;
+  const openTasks = state.tasks.filter((task) => task.status === "open");
+  const urgentTasks = openTasks.filter((task) => task.priority === "urgent");
+  const nextEvent = state.events.find((event) => new Date(event.endsAt) >= new Date() && event.state === "published");
+  const bedWord = (count) => t(`planche${count === 1 ? "" : "s"}`, `bed${count === 1 ? "" : "s"}`, `bed${count === 1 ? "" : "den"}`);
+  const zoneWord = (count) => t(`zone${count === 1 ? "" : "s"}`, `zone${count === 1 ? "" : "s"}`, `zone${count === 1 ? "" : "s"}`);
+  return `<section class="page operational-page coordinator-overview-page">
+    <header class="ui-page-head"><div><p class="eyebrow">${t("Coordination · Vue d’ensemble", "Coordinator · Overview", "Coördinatie · Overzicht")}</p><h1>${t("État du potager", "Garden overview", "Overzicht van de tuin")}</h1></div>${isCoordinator() ? `<button class="button primary" id="create-task" type="button">+ ${t("Nouvelle tâche", "New task", "Nieuwe taak")}</button>` : ""}</header>
+    <article class="hero-card home-garden-summary" style="margin-top:0">${brandingImage("today", "hero-card-image")}<div><span class="hero-kicker">${t("Synthèse réelle", "Live summary", "Actueel overzicht")}</span><h2>${harvest.length} ${bedWord(harvest.length)} ${t("à récolter", "ready to harvest", "te oogsten")}</h2><p>${attention.length} ${zoneWord(attention.length)} ${t(`demande${attention.length === 1 ? "" : "nt"} de l’attention.`, `${attention.length === 1 ? "needs" : "need"} attention.`, `${attention.length === 1 ? "heeft" : "hebben"} aandacht nodig.`)} · ${openTasks.length} ${t("tâches ouvertes", "open tasks", "open taken")} (${urgentTasks.length} ${t("urgentes", "urgent", "dringend")}).</p><a class="button light" href="#/occupancy">${t("Voir l’occupation", "View occupancy", "Bezetting bekijken")}</a></div></article>
     <div class="stat-grid">
-      <button data-filter-link="harvest"><strong>${harvest.length}</strong><span>${t("À récolter", "To harvest")}</span></button>
-      <button data-filter-link="ready"><strong>${state.beds.filter((bed) => bed.status === "ready").length}</strong><span>${t("Disponibles", "Available")}</span></button>
-      <button data-filter-link="clear"><strong>${attention.length}</strong><span>${t("À vérifier", "To check")}</span></button>
-      <button data-filter-link="no-photo"><strong>${noPhoto}</strong><span>${t("Sans photo", "No photo")}</span></button>
+      <button data-filter-link="harvest"><strong>${harvest.length}</strong><span>${t("À récolter", "To harvest", "Te oogsten")}</span></button>
+      <button data-filter-link="ready"><strong>${state.beds.filter((bed) => bed.status === "ready").length}</strong><span>${t("Disponibles", "Available", "Beschikbaar")}</span></button>
+      <button data-filter-link="clear"><strong>${attention.length}</strong><span>${t("À vérifier", "To check", "Na te kijken")}</span></button>
+      <button data-filter-link="no-photo"><strong>${noPhoto}</strong><span>${t("Sans photo", "No photo", "Zonder foto")}</span></button>
     </div>
-    ${harvest.length ? `<div class="section-heading compact"><div><p class="eyebrow">${t("Récolte ouverte", "Harvest open")}</p><h2>${t("Prêt maintenant", "Ready now")}</h2></div></div><div class="mini-bed-list">${harvest.slice(0, 4).map(miniBed).join("")}</div>` : ""}
+    <div class="section-heading"><div><p class="eyebrow">${t("Prochain rendez-vous", "Next gathering", "Volgende bijeenkomst")}</p><h2>${t("À l’agenda", "On the calendar", "Op de agenda")}</h2></div><a class="text-link" href="#/agenda">${t("Tout voir", "View all", "Alles bekijken")}</a></div>
+    ${nextEvent ? compactEventCard(nextEvent) : `<div class="empty-state compact"><strong>${t("Rien de prévu pour le moment", "Nothing planned yet", "Nog niets gepland")}</strong></div>`}
+    ${harvest.length ? `<div class="section-heading compact" style="margin-top:24px"><div><p class="eyebrow">${t("Récolte ouverte", "Harvest open", "Oogst open")}</p><h2>${t("Prêt maintenant", "Ready now", "Nu klaar")}</h2></div></div><div class="mini-bed-list">${harvest.slice(0, 6).map(miniBed).join("")}</div>` : ""}
   </section>`;
 }
 
@@ -1816,9 +1843,8 @@ function bindShell() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }));
   document.querySelectorAll("[data-filter-link]").forEach((button) => button.addEventListener("click", () => {
-    state.page = "garden";
     state.filter = button.dataset.filterLink;
-    renderApp();
+    navigateToHash("#/garden");
   }));
   document.querySelectorAll("[data-filter]").forEach((button) => button.addEventListener("click", () => {
     state.filter = button.dataset.filter;

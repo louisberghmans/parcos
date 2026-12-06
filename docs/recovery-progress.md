@@ -8,7 +8,8 @@ Branch: `fix/g01-server-version` (worktree `C:\Users\Louis\Documents\ParcOS-reco
 | G03 | PASS | `public/app.js`, `public/styles.css`, `tests/system-info.test.mjs`, Edge 1440×900 3-role journey FR/NL/EN. | Complete. |
 | G04 | PASS | `public/styles.css`, `public/app.js`, `docs/design-system.md`, Edge 1440×900 & 375×812. | Complete. |
 | G05 | PASS | `public/app/navigation.js`, `public/app.js`, `public/sw.js`, `tests/navigation.test.mjs` (4/4 pass). | Complete. |
-| G06 | PASS | `public/app.js`, `public/styles.css` (four manually selected workspaces, desktop sidebar + mobile contextual nav with More drawer, per-account workspace persistence, no competing legacy fixed bottom nav / workspace bar), `tests/navigation.test.mjs`, Edge 1440×900 & 375×812 (0 overflow, all agricultural routes reachable, 0 errors). | Execute G07. |
+| G06 | PASS | `public/app.js`, `public/styles.css`, `tests/navigation.test.mjs`, Edge 1440×900 & 375×812. | Complete. |
+| G07 | PASS | `public/app.js` (separated `renderCommunityFeed` `#/feed`, `renderContributorToday` `#/today`, `renderCoordinatorOverview` `#/coordinator`), `tests/task-group.test.mjs` & `tests/navigation.test.mjs` (7/7 pass), Edge 1440×900 & 375×812 (member claims task without seeing feed, 0 overflow, 0 errors, 2 screenshots). | Execute G08. |
 
 ## Owner decisions (only explicit changes to defaults)
 - None yet.
