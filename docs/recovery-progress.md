@@ -12,7 +12,9 @@ Branch: `fix/g01-server-version` (worktree `C:\Users\Louis\Documents\ParcOS-reco
 | G07 | PASS | `public/app.js`, `tests/task-group.test.mjs`, Edge 1440×900 & 375×812 (2 screenshots). | Complete. |
 | G08 | PASS | `public/app/agriculture/agriculture.css`, `public/styles.css`, `tests/agriculture.test.mjs` (6/6 pass). | Complete. |
 | G09 | PASS | `src/domain/recipes/repository.mjs` (Migration 9), `server.mjs`, `tests/recipe-persistence.test.mjs` (2/2 pass). | Complete. |
-| G10 | PASS | `src/domain/recipes/routes.mjs`, `server.mjs` (authenticated `/api/recipes`, detail, dry-run/idempotent rights-aware admin import, contributions, guarded transitions, cooked logs, opt-in public export), `tests/recipe-api.test.mjs` (1/1 comprehensive auth/CSRF/rights/review/export test pass). | Execute G11. |
+| G10 | PASS | `src/domain/recipes/routes.mjs`, `server.mjs`, `tests/recipe-api.test.mjs` (1/1 pass). | Complete. |
+| G11 | PASS | `public/app/recipes/mount.js`, `public/app.js`, `public/index.html`, `public/sw.js` (`v18`), mounted live Cookbook Browse & Detail in Community (`#/recipes`, `#/recipes/:key`), Edge 1440×900 (7 recipes, 4→6 scaling `1,2 kg`, 0 overflow, 0 errors, screenshot). | Complete. |
+| G12 | PASS | `public/app/recipes/mount.js` + `src/domain/recipes/routes.mjs` wired member contributions (`#/recipes/contribute`) & coordinator review queue (`#/coordinator/recipes/review`), Edge 375×812 end-to-end member submit → coordinator approve → cookbook publish (7→8 recipes, 0 overflow, 0 errors, screenshot). Photo upload deferred to G13. | Execute G13. |
 
 ## Owner decisions (only explicit changes to defaults)
 - None yet.

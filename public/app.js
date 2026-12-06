@@ -4,6 +4,7 @@ import { mountGarden } from "./app/agriculture/garden.js";
 import { mountCultivation } from "./app/agriculture/cultivation.js";
 import { mountOccupancy, mountOperations } from "./app/agriculture/operations.js";
 import { mountSuppliers } from "./app/agriculture/suppliers.js";
+import { mountRecipes } from "./app/recipes/mount.js";
 import { availableWorkspaces, defaultHashForWorkspace, legacyPageToHash, resolveRoute, workspaceNavItems } from "./app/navigation.js";
 
 const app = document.querySelector("#app");
@@ -1159,12 +1160,16 @@ function renderApp() {
   }
   const agHandlers = new Set(["catalogue", "catalogue-admin", "garden-plan", "batches", "occupancy", "operations", "suppliers"]);
   const isAg = route.status === "ok" && agHandlers.has(route.handler);
+  const recipeHandlers = new Set(["recipes", "recipe-detail", "recipe-contribute", "recipe-review"]);
+  const isRecipe = route.status === "ok" && recipeHandlers.has(route.handler);
   state.page = route.status === "ok" ? (route.handler === "admin" ? "management" : route.handler) : "error";
   let page = "";
   if (route.status !== "ok") {
     page = renderRouteError(route.status, route);
   } else if (isAg) {
     page = '<section id="agriculture-page" class="page agriculture-page"></section>';
+  } else if (isRecipe) {
+    page = '<section id="recipes-page" class="page operational-page"></section>';
   } else if (route.handler === "agenda") {
     page = renderAgenda();
   } else if (route.handler === "garden") {
@@ -1173,8 +1178,6 @@ function renderApp() {
     page = renderProfile();
   } else if (route.handler === "management" || route.handler === "admin") {
     page = renderManagement();
-  } else if (route.handler === "recipes" || route.handler === "recipe-detail" || route.handler === "recipe-contribute" || route.handler === "recipe-review") {
-    page = `<section class="page profile-page"><div class="panel"><p class="eyebrow">${t("Recettes", "Recipes", "Recepten")}</p><h1>${t("Carnet de recettes", "Cookbook", "Kookboek")}</h1><p class="muted">${t("L’intégration complète des recettes arrive à l’étape suivante.", "Full recipe integration is being wired in the next milestone.", "De volledige receptenintegratie volgt in de volgende stap.")}</p></div></section>`;
   } else if (route.handler === "feed") {
     page = renderCommunityFeed();
   } else if (route.handler === "coordinator-overview") {
@@ -1185,6 +1188,17 @@ function renderApp() {
   app.innerHTML = shell(page, route);
   bindShell();
   applyTranslations(app);
+  const recipesRoot = document.querySelector("#recipes-page");
+  if (isRecipe && recipesRoot) {
+    mountRecipes(recipesRoot, {
+      api,
+      locale: currentLocale(),
+      role: state.member.role,
+      route,
+      navigateToHash,
+      showToast,
+    });
+  }
   const agricultureRoot = document.querySelector("#agriculture-page");
   if (isAg && agricultureRoot) {
     if (route.handler === "occupancy") {
