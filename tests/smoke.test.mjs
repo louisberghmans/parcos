@@ -725,7 +725,7 @@ test("schema migrations apply once and upgrade databases missing task, feed, rea
     app = createApp({ dataDir, adminUsername: "admin", adminPassword: "test-admin-password" });
     const migrations = app.db.prepare("select version, name from schema_migrations order by version").all();
     const existingAdmin = app.db.prepare("select id, username from members where role = 'admin'").get();
-    assert.equal(migrations.length, 8);
+    assert.equal(migrations.length, 9);
     assert.equal(migrations[0].version, 1);
     assert.equal(migrations[0].name, "first_class_tasks");
     assert.equal(migrations[1].version, 2);
@@ -734,6 +734,8 @@ test("schema migrations apply once and upgrade databases missing task, feed, rea
     assert.equal(migrations[2].name, "feed_read_state");
     assert.equal(migrations[3].version, 4);
     assert.equal(migrations[3].name, "daily_push_notifications");
+    assert.equal(migrations[8].version, 9);
+    assert.equal(migrations[8].name, "recipe_catalogue");
     app.db.exec("drop table push_subscriptions; drop table notification_preferences; delete from schema_migrations where version = 4");
     app.close();
 

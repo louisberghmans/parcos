@@ -4,11 +4,13 @@ import { mountGarden } from "./app/agriculture/garden.js";
 import { mountCultivation } from "./app/agriculture/cultivation.js";
 import { mountOccupancy, mountOperations } from "./app/agriculture/operations.js";
 import { mountSuppliers } from "./app/agriculture/suppliers.js";
-import { agriculturePage, availableWorkspaces } from "./app/agriculture/workspaces.js";
+import { mountRecipes } from "./app/recipes/mount.js";
+import { availableWorkspaces, defaultHashForWorkspace, legacyPageToHash, resolveRoute, workspaceNavItems } from "./app/navigation.js";
 
 const app = document.querySelector("#app");
 const modalRoot = document.querySelector("#modal-root");
 const toastRoot = document.querySelector("#toast-root");
+const loadedFrontendBuild = document.querySelector('meta[name="parcos-build"]')?.getAttribute("content")?.trim() || null;
 
 const state = {
   member: null,
@@ -43,6 +45,9 @@ const state = {
     philosophies: { fr: "", nl: "", en: "" },
   },
   members: [],
+  systemInfo: { status: "idle", version: null, commit: null, builtAt: null, buildId: null, schemaVersion: null, uptimeSeconds: null, error: "" },
+  adminSection: "system",
+  mobileMoreOpen: false,
   page: "today",
   filter: "all",
   eventFilter: "all",
@@ -802,7 +807,7 @@ function renderLogin(error = "") {
       state.parcName = result.parcName;
       if (result.branding) state.branding = { ...state.branding, ...result.branding };
       if (state.setupRequired) return renderSetup();
-      await Promise.all([loadAreas(), loadBeds(), loadEvents(), loadActivities(), loadFeed(), loadNotificationPreferences(), loadTasks(), loadMembers(), loadPublicSiteSettings()]);
+      await Promise.all([loadAreas(), loadBeds(), loadEvents(), loadActivities(), loadFeed(), loadNotificationPreferences(), loadTasks(), loadMembers(), loadPublicSiteSettings(), loadSystemInfo()]);
       renderApp();
       const linkedEventId = Number(new URLSearchParams(location.search).get("event"));
       if (linkedEventId) openEvent(linkedEventId);
@@ -845,7 +850,7 @@ function renderSetup(error = "") {
       const result = await api("/api/setup", { method: "POST", body: JSON.stringify({ parcName: new FormData(event.currentTarget).get("parcName"), areas }) });
       state.setupRequired = result.setupRequired;
       state.parcName = result.parcName;
-      await Promise.all([loadAreas(), loadBeds(), loadEvents(), loadActivities(), loadFeed(), loadNotificationPreferences(), loadTasks(), loadMembers(), loadPublicSiteSettings()]);
+      await Promise.all([loadAreas(), loadBeds(), loadEvents(), loadActivities(), loadFeed(), loadNotificationPreferences(), loadTasks(), loadMembers(), loadPublicSiteSettings(), loadSystemInfo()]);
       renderApp();
       showToast("Votre espace ParcOS est prêt.");
     } catch (setupError) {
@@ -902,7 +907,7 @@ function renderReset(token, error = "") {
       state.member = result.member;
       state.csrfToken = result.csrfToken;
       history.replaceState({}, "", "/");
-      await Promise.all([loadAreas(), loadBeds(), loadEvents(), loadActivities(), loadFeed(), loadNotificationPreferences(), loadTasks(), loadMembers(), loadPublicSiteSettings()]);
+      await Promise.all([loadAreas(), loadBeds(), loadEvents(), loadActivities(), loadFeed(), loadNotificationPreferences(), loadTasks(), loadMembers(), loadPublicSiteSettings(), loadSystemInfo()]);
       renderApp();
       showToast("Votre accès a été renouvelé.");
     } catch (resetError) {
@@ -1034,122 +1039,259 @@ async function renderPublicEvent(id, error = "") {
   applyTranslations(app);
 }
 
-function shell(content) {
+function workspaceStorageKey() {
+  return state.member?.id ? `parcos_workspace_${state.member.id}` : "parcos_workspace";
+}
+
+function saveWorkspaceChoice(workspace) {
+  localStorage.setItem(workspaceStorageKey(), workspace);
+  localStorage.setItem("parcos_workspace", workspace);
+}
+
+function activeWorkspace() {
+  const allowed = availableWorkspaces(state.member?.role);
+  const saved = localStorage.getItem(workspaceStorageKey()) || localStorage.getItem("parcos_workspace");
+  return allowed.includes(saved) ? saved : "community";
+}
+
+function navItemActive(item, route) {
+  if (!route || route.status !== "ok") return false;
+  if (item.hash === route.canonicalHash) return true;
+  if (item.id === route.id) return true;
+  if (item.id === "admin-system" && route.handler === "admin" && (route.params?.section || "system") === "system") return true;
+  if (item.id.startsWith("admin-") && route.handler === "admin" && item.id === `admin-${route.params?.section}`) return true;
+  if (item.id === "recipes" && ["recipes", "recipe-detail", "recipe-contribute"].includes(route.id)) return true;
+  return false;
+}
+
+function shell(content, route = null) {
   const allowed = availableWorkspaces(state.member.role);
-  const saved = localStorage.getItem("parcos_workspace");
-  const workspace = allowed.includes(saved) ? saved : "community";
+  const workspace = activeWorkspace();
   const workspaces = {
     community: t("Communauté", "Community", "Gemeenschap"),
     contributor: t("Contribution", "Contributor", "Bijdragen"),
     coordinator: t("Coordination", "Coordinator", "Coördinatie"),
     administration: t("Administration", "Administration", "Beheer"),
   };
-  const destinations = {
-    community: '<a href="#/crops">' + t("Catalogue des cultures", "Crop catalogue", "Gewassencatalogus") + '</a><a href="#/occupancy">' + t("Cultures et récoltes", "Crops and harvests", "Gewassen en oogst") + "</a>",
-    contributor: '<a href="#/garden-plan">' + t("Plan du jardin", "Garden plan", "Tuinplan") + '</a><a href="#/batches">' + t("Lots de culture", "Cultivation batches", "Teeltpartijen") + "</a>",
-    coordinator: '<a href="#/coordinator/catalogue">' + t("Gérer le catalogue", "Manage catalogue", "Catalogus beheren") +
-      '</a><a href="#/batches">' + t("Lots de culture", "Cultivation batches", "Teeltpartijen") +
-      '</a><a href="#/occupancy">' + t("Occupation", "Occupancy", "Bezetting") +
-      '</a><a href="#/coordinator/operations">' + t("Opérations", "Operations", "Handelingen") +
-      '</a><a href="#/coordinator/suppliers">' + t("Fournisseurs", "Suppliers", "Leveranciers") +
-      '</a><button type="button" data-page="management">' + t("Comptes membres", "Member accounts", "Ledenaccounts") + "</button>",
-    administration: '<button type="button" data-page="management">' + t("Comptes et paramètres", "Accounts and settings", "Accounts en instellingen") + "</button>",
+  const navItems = workspaceNavItems(workspace, state.member.role);
+  const primaryItems = navItems.filter((item) => item.primary);
+  const secondaryItems = navItems.filter((item) => !item.primary);
+  const renderNavLink = (item) => {
+    const active = navItemActive(item, route);
+    const badge = item.id === "feed" && state.feedUnread
+      ? `<em class="nav-pill-badge" aria-label="${state.feedUnread} ${t("nouveautés", "new items", "nieuwe items")}">${Math.min(state.feedUnread, 99)}</em>`
+      : "";
+    return `<a href="${item.hash}" class="nav-item ${active ? "active" : ""}" ${active ? 'aria-current="page"' : ""}><span>${escapeHtml(t(...item.labels))}</span>${badge}</a>`;
   };
-  return `<div class="app-shell">
-    <header class="topbar">
-      <button class="brand-button" data-page="today"><span class="brand-mark small">P</span><span><strong>ParcOS</strong><small>${escapeHtml(state.parcName)}</small></span></button>
-      <div class="topbar-actions"><button class="language-toggle" id="language-toggle" type="button" aria-label="Changer de langue">${languageToggleLabel()}</button><button class="avatar-button" data-page="profile" aria-label="Ouvrir mon profil">${avatarContent(state.member)}</button></div>
-    </header>
-    <main class="main-content"><div class="workspace-bar"><label for="workspace-select">${t("Espace", "Workspace", "Werkruimte")}</label>
-      <select id="workspace-select">${allowed.map((id) => `<option value="${id}" ${id === workspace ? "selected" : ""}>${workspaces[id]}</option>`).join("")}</select>
-      ${destinations[workspace]}</div>${content}</main>
-    <nav class="bottom-nav" aria-label="Navigation principale">
-      <button data-page="today" class="${state.page === "today" ? "active" : ""}"><span>⌂</span>${t("Accueil", "Home", "Start")}${state.feedUnread ? `<em class="nav-notification-badge" aria-label="${state.feedUnread} ${t("nouveautés", "new items", "nieuwe items")}">${Math.min(state.feedUnread, 99)}</em>` : ""}</button>
-      <button data-page="agenda" class="${state.page === "agenda" ? "active" : ""}"><span>□</span>Agenda</button>
-      <button class="quick-log-nav" id="quick-log" type="button" aria-label="${t("Ajouter au journal", "Add to log")}"><span>+</span>${t("Journal", "Log")}</button>
-      <button data-page="garden" class="${state.page === "garden" ? "active" : ""}"><span>♧</span>Potager</button>
-      <button data-page="profile" class="${state.page === "profile" ? "active" : ""}"><span>○</span>Profil</button>
+
+  return `<div class="app-shell has-sidebar">
+    <aside class="workspace-sidebar" aria-label="${t("Navigation de l’espace", "Workspace navigation", "Werkruimte-navigatie")}">
+      <button class="brand-button sidebar-brand" data-route-hash="${defaultHashForWorkspace(workspace, state.member.role)}"><span class="brand-mark small">P</span><span><strong>ParcOS</strong><small>${escapeHtml(state.parcName)}</small></span></button>
+      <div class="workspace-switcher" role="group" aria-label="${t("Espaces de travail", "Workspaces", "Werkruimtes")}">
+        ${allowed.map((id) => `<button type="button" class="workspace-chip ${id === workspace ? "active" : ""}" data-workspace-pick="${id}" aria-pressed="${id === workspace}">${escapeHtml(workspaces[id])}</button>`).join("")}
+      </div>
+      <nav class="sidebar-nav" aria-label="${escapeHtml(workspaces[workspace])}">
+        <div class="sidebar-group">${primaryItems.map(renderNavLink).join("")}</div>
+        ${secondaryItems.length ? `<div class="sidebar-group secondary"><p class="sidebar-group-label">${t("Plus dans cet espace", "More in this workspace", "Meer in deze werkruimte")}</p>${secondaryItems.map(renderNavLink).join("")}</div>` : ""}
+      </nav>
+      <div class="sidebar-footer">
+        <button class="button primary sidebar-quick-log" data-quick-log="true" type="button">+ ${t("Journal rapide", "Quick log", "Snel loggen")}</button>
+      </div>
+    </aside>
+
+    <div class="app-main-column">
+      <header class="topbar">
+        <button class="brand-button mobile-brand" data-route-hash="${defaultHashForWorkspace(workspace, state.member.role)}"><span class="brand-mark small">P</span><span><strong>ParcOS</strong><small>${escapeHtml(state.parcName)}</small></span></button>
+        <div class="topbar-workspace-mobile">
+          <label class="sr-only" for="workspace-select">${t("Espace", "Workspace", "Werkruimte")}</label>
+          <select id="workspace-select">${allowed.map((id) => `<option value="${id}" ${id === workspace ? "selected" : ""}>${escapeHtml(workspaces[id])}</option>`).join("")}</select>
+        </div>
+        <div class="topbar-actions">
+          ${state.member.role === "admin" ? `<button class="admin-entry-button ${workspace === "administration" ? "active" : ""}" id="admin-entry" type="button">${t("Administration", "Administration", "Beheer")}</button>` : ""}
+          <button class="language-toggle" id="language-toggle" type="button" aria-label="${t("Changer de langue", "Change language", "Taal wijzigen")}">${languageToggleLabel()}</button>
+          <button class="avatar-button ${route?.handler === "profile" ? "active" : ""}" data-route-hash="#/profile" aria-label="${t("Ouvrir mon profil", "Open my profile", "Mijn profiel openen")}">${avatarContent(state.member)}</button>
+        </div>
+      </header>
+      <main class="main-content">${content}</main>
+    </div>
+
+    ${state.mobileMoreOpen && secondaryItems.length ? `<div class="mobile-more-backdrop" data-close-more="true"><nav class="mobile-more-sheet" aria-label="${t("Autres destinations", "More destinations", "Meer bestemmingen")}"><div class="mobile-more-head"><strong>${escapeHtml(workspaces[workspace])}</strong><button type="button" class="button ghost compact-button" data-close-more="true">${t("Fermer", "Close", "Sluiten")}</button></div><div class="mobile-more-links">${secondaryItems.map(renderNavLink).join("")}</div></nav></div>` : ""}
+
+    <nav class="mobile-nav" aria-label="${t("Navigation principale", "Main navigation", "Hoofdnavigatie")}">
+      ${primaryItems.slice(0, 3).map((item) => {
+        const active = navItemActive(item, route);
+        const badge = item.id === "feed" && state.feedUnread ? `<em class="nav-notification-badge">${Math.min(state.feedUnread, 99)}</em>` : "";
+        return `<a href="${item.hash}" class="mobile-nav-link ${active ? "active" : ""}" ${active ? 'aria-current="page"' : ""}><span>${escapeHtml(t(...item.labels))}</span>${badge}</a>`;
+      }).join("")}
+      <button class="mobile-nav-action" data-quick-log="true" type="button" aria-label="${t("Ajouter au journal", "Quick log", "Snel loggen")}"><span>+</span>${t("Journal", "Log", "Log")}</button>
+      ${secondaryItems.length ? `<button class="mobile-nav-more ${state.mobileMoreOpen ? "active" : ""}" id="mobile-more-toggle" type="button" aria-expanded="${state.mobileMoreOpen}"><span>⋯</span>${t("Plus", "More", "Meer")}</button>` : ""}
     </nav>
   </div>`;
+}
+
+function navigateToHash(hash) {
+  const target = hash.startsWith("#") ? hash : `#${hash}`;
+  if (location.hash === target) {
+    renderApp();
+    return;
+  }
+  location.hash = target;
+}
+
+function renderRouteError(kind, route) {
+  if (kind === "denied") {
+    return `<section class="page profile-page"><div class="panel" role="alert"><p class="eyebrow">${t("Accès restreint", "Restricted access", "Beperkte toegang")}</p><h1>${t("Accès non autorisé", "Access denied", "Geen toegang")}</h1><p class="muted">${t("Votre rôle actuel ne permet pas d’ouvrir cette page. Les autorisations sont vérifiées côté serveur.", "Your current role cannot open this page. Permissions are enforced server-side.", "Uw huidige rol heeft geen toegang tot deze pagina. Rechten worden op de server gecontroleerd.")}</p><button class="button secondary" type="button" data-route-hash="${defaultHashForWorkspace(activeWorkspace(), state.member.role)}">${t("Retour à l’accueil", "Back to start", "Terug naar start")}</button></div></section>`;
+  }
+  return `<section class="page profile-page"><div class="panel" role="status"><p class="eyebrow">${t("Navigation", "Navigation", "Navigatie")}</p><h1>${t("Page introuvable", "Page not found", "Pagina niet gevonden")}</h1><p class="muted">${escapeHtml(route?.canonicalHash || "")}</p><button class="button secondary" type="button" data-route-hash="${defaultHashForWorkspace(activeWorkspace(), state.member.role)}">${t("Retour à l’accueil", "Back to start", "Terug naar start")}</button></div></section>`;
 }
 
 function renderApp() {
   if (!state.member) return renderLogin();
   if (state.setupRequired) return renderSetup();
-  const route = agriculturePage(location.hash);
-  const page = route ? '<section id="agriculture-page" class="page agriculture-page"></section>' :
-    state.page === "agenda" ? renderAgenda() : state.page === "garden" ? renderGarden() : state.page === "profile" ? renderProfile() :
-      state.page === "management" ? renderManagement() : renderToday();
-  app.innerHTML = shell(page);
+  const route = resolveRoute(location.hash, state.member.role, activeWorkspace());
+  if (route.status === "ok" && route.workspace && availableWorkspaces(state.member.role).includes(route.workspace)) {
+    saveWorkspaceChoice(route.workspace);
+  }
+  if (route.status === "ok" && route.handler === "admin") {
+    state.adminSection = route.params.section || "system";
+    if ((state.adminSection === "system" || state.adminSection === "diagnostics") && state.systemInfo.status === "idle") {
+      loadSystemInfo();
+    }
+  }
+  const agHandlers = new Set(["catalogue", "catalogue-admin", "garden-plan", "batches", "occupancy", "operations", "suppliers"]);
+  const isAg = route.status === "ok" && agHandlers.has(route.handler);
+  const recipeHandlers = new Set(["recipes", "recipe-detail", "recipe-contribute", "recipe-review"]);
+  const isRecipe = route.status === "ok" && recipeHandlers.has(route.handler);
+  state.page = route.status === "ok" ? (route.handler === "admin" ? "management" : route.handler) : "error";
+  let page = "";
+  if (route.status !== "ok") {
+    page = renderRouteError(route.status, route);
+  } else if (isAg) {
+    page = '<section id="agriculture-page" class="page agriculture-page"></section>';
+  } else if (isRecipe) {
+    page = '<section id="recipes-page" class="page operational-page"></section>';
+  } else if (route.handler === "agenda") {
+    page = renderAgenda();
+  } else if (route.handler === "garden") {
+    page = renderGarden();
+  } else if (route.handler === "profile") {
+    page = renderProfile();
+  } else if (route.handler === "management" || route.handler === "admin") {
+    page = renderManagement();
+  } else if (route.handler === "feed") {
+    page = renderCommunityFeed();
+  } else if (route.handler === "coordinator-overview") {
+    page = renderCoordinatorOverview();
+  } else {
+    page = renderContributorToday();
+  }
+  app.innerHTML = shell(page, route);
   bindShell();
   applyTranslations(app);
+  const recipesRoot = document.querySelector("#recipes-page");
+  if (isRecipe && recipesRoot) {
+    mountRecipes(recipesRoot, {
+      api,
+      locale: currentLocale(),
+      role: state.member.role,
+      route,
+      navigateToHash,
+      showToast,
+    });
+  }
   const agricultureRoot = document.querySelector("#agriculture-page");
-  if (route === "occupancy") {
-    mountOccupancy(agricultureRoot, { api, t, escapeHtml, locale: currentLocale(), areas: state.areas });
-  } else if (route === "operations") {
-    mountOperations(agricultureRoot, { api, t, escapeHtml, locale: currentLocale(), refreshTasks: loadTasks });
-  } else if (route === "suppliers") {
-    mountSuppliers(agricultureRoot, { api, t, escapeHtml, locale: currentLocale() });
-  } else if (route === "garden-plan") {
-    mountGarden(agricultureRoot, {
-      api, t, escapeHtml, manage: isCoordinator(), areas: state.areas, beds: state.beds,
-      bedId: Number(location.hash.split("/")[3]) || null, openBed,
-    });
-  } else if (route === "batches") {
-    mountCultivation(agricultureRoot, {
-      api, t, escapeHtml, locale: currentLocale(), manage: isCoordinator(), beds: state.beds,
-      id: location.hash.split("/")[2] ?? null, compressPhoto,
-    });
-  } else if (route) {
-    mountCatalogue(agricultureRoot, {
-      api, t, escapeHtml, locale: currentLocale(), manage: route === "catalogue-admin",
-      cropId: route === "catalogue" ? location.hash.split("/")[2] : null,
-    });
+  if (isAg && agricultureRoot) {
+    if (route.handler === "occupancy") {
+      mountOccupancy(agricultureRoot, { api, t, escapeHtml, locale: currentLocale(), areas: state.areas });
+    } else if (route.handler === "operations") {
+      mountOperations(agricultureRoot, { api, t, escapeHtml, locale: currentLocale(), refreshTasks: loadTasks });
+    } else if (route.handler === "suppliers") {
+      mountSuppliers(agricultureRoot, { api, t, escapeHtml, locale: currentLocale() });
+    } else if (route.handler === "garden-plan") {
+      mountGarden(agricultureRoot, {
+        api, t, escapeHtml, manage: isCoordinator(), areas: state.areas, beds: state.beds,
+        bedId: route.params.bedId ?? null, openBed,
+      });
+    } else if (route.handler === "batches") {
+      mountCultivation(agricultureRoot, {
+        api, t, escapeHtml, locale: currentLocale(), manage: isCoordinator(), beds: state.beds,
+        id: route.params.id ?? null, compressPhoto,
+      });
+    } else {
+      mountCatalogue(agricultureRoot, {
+        api, t, escapeHtml, locale: currentLocale(), manage: route.handler === "catalogue-admin",
+        cropId: route.handler === "catalogue" ? route.params.cropId : null,
+      });
+    }
   }
 }
 
 window.addEventListener("hashchange", () => {
   if (state.member && location.pathname === "/") {
+    state.mobileMoreOpen = false;
     modalRoot.replaceChildren();
     renderApp();
     document.querySelector("#agriculture-page")?.scrollIntoView();
   }
 });
 
-function renderToday() {
-  const harvest = state.beds.filter((bed) => bed.status === "harvest");
-  const attention = state.beds.filter((bed) => ["clear", "unknown"].includes(bed.status));
-  const noPhoto = state.beds.filter((bed) => !bed.photoUrl).length;
+function renderCommunityFeed() {
   const nextEvent = state.events.find((event) => new Date(event.endsAt) >= new Date() && event.state === "published");
   const locale = dateLocaleTag();
-  const bedWord = (count) => t(`planche${count === 1 ? "" : "s"}`, `bed${count === 1 ? "" : "s"}`, `bed${count === 1 ? "" : "den"}`);
-  const zoneWord = (count) => t(`zone${count === 1 ? "" : "s"}`, `zone${count === 1 ? "" : "s"}`, `zone${count === 1 ? "" : "s"}`);
+  return `<section class="page today-page community-feed-page">
+    <div class="welcome-row feed-welcome"><div><p class="eyebrow">${t("Communauté · Fil d’actualité", "Community · Newsfeed", "Gemeenschap · Nieuwsfeed")}</p><h1>${t("Le jardin en direct", "The garden live", "De tuin live")}</h1></div><span class="date-badge">${escapeHtml(new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short" }).format(new Date()))}</span></div>
+    ${renderFeedComposer()}
+    <div class="feed-list">${state.feed.length ? state.feed.map(feedPostCard).join("") : `<div class="empty-state feed-empty"><strong>${t("La conversation commence ici.", "The conversation starts here.", "Het gesprek begint hier.")}</strong><p>${t("Partagez une nouvelle, une question ou une photo du jardin.", "Share an update, a question, or a garden photo.", "Deel een update, een vraag of een foto uit de tuin.")}</p></div>`}</div>
+    <div class="section-heading"><div><p class="eyebrow">${t("Prochain rendez-vous", "Next gathering", "Volgende bijeenkomst")}</p><h2>${t("À l’agenda", "On the calendar", "Op de agenda")}</h2></div><a class="text-link" href="#/agenda">${t("Tout voir", "View all", "Alles bekijken")}</a></div>
+    ${nextEvent ? compactEventCard(nextEvent) : `<div class="empty-state compact"><strong>${t("Rien de prévu pour le moment", "Nothing planned yet", "Nog niets gepland")}</strong><p>${t("Les prochains rendez-vous apparaîtront ici.", "Upcoming gatherings will appear here.", "Komende bijeenkomsten verschijnen hier.")}</p></div>`}
+    <div class="button-row" style="margin-top:18px"><a class="button secondary" href="#/recipes">${t("Carnet de recettes", "Cookbook", "Kookboek")}</a><a class="button ghost" href="#/today">${t("Voir les tâches du jour", "Open contributor tasks", "Taken van vandaag bekijken")}</a></div>
+  </section>`;
+}
+
+function renderContributorToday() {
+  const harvest = state.beds.filter((bed) => bed.status === "harvest");
+  const locale = dateLocaleTag();
   const assignedTasks = state.tasks.filter((task) => task.status === "claimed" && task.claimedBy?.id === state.member.id);
   const urgentTasks = state.tasks.filter((task) => task.status === "open" && task.priority === "urgent");
   const availableTasks = state.tasks.filter((task) => task.status === "open" && task.priority !== "urgent");
   const hasDailyTasks = assignedTasks.length || urgentTasks.length || availableTasks.length;
-  return `<section class="page today-page">
-    <div class="welcome-row feed-welcome"><div><p class="eyebrow">${t("Bonjour", "Hello", "Hallo")} ${escapeHtml(state.member.displayName.split(" ")[0])}</p><h1>${t("Le jardin en direct", "The garden live", "De tuin live")}</h1></div><span class="date-badge">${escapeHtml(new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short" }).format(new Date()))}</span></div>
-    ${renderFeedComposer()}
-    <div class="feed-list">${state.feed.length ? state.feed.map(feedPostCard).join("") : `<div class="empty-state feed-empty"><strong>${t("La conversation commence ici.", "The conversation starts here.", "Het gesprek begint hier.")}</strong><p>${t("Partagez une nouvelle, une question ou une photo du jardin.", "Share an update, a question, or a garden photo.", "Deel een update, een vraag of een foto uit de tuin.")}</p></div>`}</div>
-    <div class="section-heading task-heading next-actions-heading"><div><p class="eyebrow">${t("Ensuite", "Next", "Hierna")}</p><h2>${t("Prochaines actions", "Next actions", "Volgende acties")}</h2></div>${isCoordinator() ? `<button class="button secondary compact-button" id="create-task" type="button">+ ${t("Tâche", "Task", "Taak")}</button>` : ""}</div>
+  return `<section class="page today-page contributor-today-page">
+    <div class="welcome-row"><div><p class="eyebrow">${t("Contribution · Aujourd’hui", "Contributor · Today", "Bijdragen · Vandaag")}</p><h1>${t("Que faire au jardin ?", "What needs doing?", "Wat te doen in de tuin?")}</h1></div><span class="date-badge">${escapeHtml(new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short" }).format(new Date()))}</span></div>
+    <button class="quick-log-card" data-quick-log="true" type="button" style="margin-top:16px"><span>+</span><strong>${t("Journal rapide", "Quick log", "Snel loggen")}</strong><small>${t("Enregistrer un arrosage, semis, récolte ou observation", "Record watering, sowing, harvest, or observation", "Water geven, zaaien, oogst of observatie vastleggen")}</small></button>
+    <div class="section-heading task-heading next-actions-heading"><div><p class="eyebrow">${t("Tâches", "Tasks", "Taken")}</p><h2>${t("Prochaines actions", "Next actions", "Volgende acties")}</h2></div>${isCoordinator() ? `<button class="button secondary compact-button" id="create-task" type="button">+ ${t("Tâche", "Task", "Taak")}</button>` : ""}</div>
     <div class="today-task-board">
       ${assignedTasks.length ? taskGroup(t("Mes tâches", "My tasks", "Mijn taken"), assignedTasks, "assigned") : ""}
       ${urgentTasks.length ? taskGroup(t("Urgent", "Urgent", "Dringend"), urgentTasks, "urgent") : ""}
       ${availableTasks.length ? taskGroup(t("Disponible", "Available", "Beschikbaar"), availableTasks, "available") : ""}
       ${!hasDailyTasks ? `<div class="empty-state compact"><strong>${t("Aucune tâche ouverte", "No open tasks", "Geen open taken")}</strong><p>${t("Le travail disponible apparaîtra ici.", "Available work will appear here.", "Beschikbaar werk verschijnt hier.")}</p></div>` : ""}
     </div>
-    <article class="hero-card home-garden-summary">${brandingImage("today", "hero-card-image")}<div><span class="hero-kicker">${t("Le potager aujourd’hui", "The garden today", "De tuin vandaag")}</span><h2>${harvest.length} ${bedWord(harvest.length)} ${t("à récolter", "ready to harvest", "te oogsten")}</h2><p>${attention.length} ${zoneWord(attention.length)} ${t(`demande${attention.length === 1 ? "" : "nt"} de l’attention.`, `${attention.length === 1 ? "needs" : "need"} attention.`, `${attention.length === 1 ? "heeft" : "hebben"} aandacht nodig.`)}</p><button class="button light" data-page="garden">${t("Voir les planches", "View beds", "Bedden bekijken")}</button></div></article>
-    <div class="section-heading"><div><p class="eyebrow">${t("Prochain rendez-vous", "Next gathering", "Volgende bijeenkomst")}</p><h2>${t("À l’agenda", "On the calendar", "Op de agenda")}</h2></div><button class="text-link" data-page="agenda">${t("Tout voir", "View all", "Alles bekijken")}</button></div>
-    ${nextEvent ? compactEventCard(nextEvent) : `<div class="empty-state"><strong>${t("Rien de prévu pour le moment", "Nothing planned yet", "Nog niets gepland")}</strong><p>${t("Les prochains rendez-vous apparaîtront ici.", "Upcoming gatherings will appear here.", "Komende bijeenkomsten verschijnen hier.")}</p></div>`}
-    <div class="section-heading"><div><p class="eyebrow">${t("En un coup d’œil", "At a glance", "In een oogopslag")}</p><h2>${t("État du potager", "Garden status", "Status van de tuin")}</h2></div></div>
+    <div class="section-heading" style="margin-top:28px"><div><p class="eyebrow">${t("Sur le terrain", "In the field", "Op het terrein")}</p><h2>${t("Accès rapides", "Quick access", "Snelle toegang")}</h2></div></div>
+    <div class="button-row"><a class="button secondary" href="#/garden">${t("Planches", "Garden beds", "Bedden")}</a><a class="button secondary" href="#/garden-plan">${t("Plan du jardin", "Garden map", "Tuinplan")}</a><a class="button ghost" href="#/batches">${t("Lots de culture", "Batches", "Teeltpartijen")}</a></div>
+    ${harvest.length ? `<div class="section-heading compact" style="margin-top:24px"><div><p class="eyebrow">${t("Récolte ouverte", "Harvest open", "Oogst open")}</p><h2>${t("Prêt maintenant", "Ready now", "Nu klaar")}</h2></div></div><div class="mini-bed-list">${harvest.slice(0, 4).map(miniBed).join("")}</div>` : ""}
+  </section>`;
+}
+
+function renderCoordinatorOverview() {
+  const harvest = state.beds.filter((bed) => bed.status === "harvest");
+  const attention = state.beds.filter((bed) => ["clear", "unknown"].includes(bed.status));
+  const noPhoto = state.beds.filter((bed) => !bed.photoUrl).length;
+  const openTasks = state.tasks.filter((task) => task.status === "open");
+  const urgentTasks = openTasks.filter((task) => task.priority === "urgent");
+  const nextEvent = state.events.find((event) => new Date(event.endsAt) >= new Date() && event.state === "published");
+  const bedWord = (count) => t(`planche${count === 1 ? "" : "s"}`, `bed${count === 1 ? "" : "s"}`, `bed${count === 1 ? "" : "den"}`);
+  const zoneWord = (count) => t(`zone${count === 1 ? "" : "s"}`, `zone${count === 1 ? "" : "s"}`, `zone${count === 1 ? "" : "s"}`);
+  return `<section class="page operational-page coordinator-overview-page">
+    <header class="ui-page-head"><div><p class="eyebrow">${t("Coordination · Vue d’ensemble", "Coordinator · Overview", "Coördinatie · Overzicht")}</p><h1>${t("État du potager", "Garden overview", "Overzicht van de tuin")}</h1></div>${isCoordinator() ? `<button class="button primary" id="create-task" type="button">+ ${t("Nouvelle tâche", "New task", "Nieuwe taak")}</button>` : ""}</header>
+    <article class="hero-card home-garden-summary" style="margin-top:0">${brandingImage("today", "hero-card-image")}<div><span class="hero-kicker">${t("Synthèse réelle", "Live summary", "Actueel overzicht")}</span><h2>${harvest.length} ${bedWord(harvest.length)} ${t("à récolter", "ready to harvest", "te oogsten")}</h2><p>${attention.length} ${zoneWord(attention.length)} ${t(`demande${attention.length === 1 ? "" : "nt"} de l’attention.`, `${attention.length === 1 ? "needs" : "need"} attention.`, `${attention.length === 1 ? "heeft" : "hebben"} aandacht nodig.`)} · ${openTasks.length} ${t("tâches ouvertes", "open tasks", "open taken")} (${urgentTasks.length} ${t("urgentes", "urgent", "dringend")}).</p><a class="button light" href="#/occupancy">${t("Voir l’occupation", "View occupancy", "Bezetting bekijken")}</a></div></article>
     <div class="stat-grid">
-      <button data-filter-link="harvest"><strong>${harvest.length}</strong><span>${t("À récolter", "To harvest")}</span></button>
-      <button data-filter-link="ready"><strong>${state.beds.filter((bed) => bed.status === "ready").length}</strong><span>${t("Disponibles", "Available")}</span></button>
-      <button data-filter-link="clear"><strong>${attention.length}</strong><span>${t("À vérifier", "To check")}</span></button>
-      <button data-filter-link="no-photo"><strong>${noPhoto}</strong><span>${t("Sans photo", "No photo")}</span></button>
+      <button data-filter-link="harvest"><strong>${harvest.length}</strong><span>${t("À récolter", "To harvest", "Te oogsten")}</span></button>
+      <button data-filter-link="ready"><strong>${state.beds.filter((bed) => bed.status === "ready").length}</strong><span>${t("Disponibles", "Available", "Beschikbaar")}</span></button>
+      <button data-filter-link="clear"><strong>${attention.length}</strong><span>${t("À vérifier", "To check", "Na te kijken")}</span></button>
+      <button data-filter-link="no-photo"><strong>${noPhoto}</strong><span>${t("Sans photo", "No photo", "Zonder foto")}</span></button>
     </div>
-    ${harvest.length ? `<div class="section-heading compact"><div><p class="eyebrow">${t("Récolte ouverte", "Harvest open")}</p><h2>${t("Prêt maintenant", "Ready now")}</h2></div></div><div class="mini-bed-list">${harvest.slice(0, 4).map(miniBed).join("")}</div>` : ""}
+    <div class="section-heading"><div><p class="eyebrow">${t("Prochain rendez-vous", "Next gathering", "Volgende bijeenkomst")}</p><h2>${t("À l’agenda", "On the calendar", "Op de agenda")}</h2></div><a class="text-link" href="#/agenda">${t("Tout voir", "View all", "Alles bekijken")}</a></div>
+    ${nextEvent ? compactEventCard(nextEvent) : `<div class="empty-state compact"><strong>${t("Rien de prévu pour le moment", "Nothing planned yet", "Nog niets gepland")}</strong></div>`}
+    ${harvest.length ? `<div class="section-heading compact" style="margin-top:24px"><div><p class="eyebrow">${t("Récolte ouverte", "Harvest open", "Oogst open")}</p><h2>${t("Prêt maintenant", "Ready now", "Nu klaar")}</h2></div></div><div class="mini-bed-list">${harvest.slice(0, 6).map(miniBed).join("")}</div>` : ""}
   </section>`;
 }
 
@@ -1490,18 +1632,133 @@ function renderProfile() {
   </section>`;
 }
 
+function formatUptime(seconds) {
+  if (!Number.isInteger(seconds) || seconds < 0) return null;
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const secs = seconds % 60;
+  if (days > 0) return `${days}${t("j", "d", "d")} ${hours}${t("h", "h", "u")}`;
+  if (hours > 0) return `${hours}${t("h", "h", "u")} ${minutes}m`;
+  if (minutes > 0) return `${minutes}m ${secs}s`;
+  return `${secs}s`;
+}
+
+function renderSystemInfoPanel() {
+  const info = state.systemInfo;
+  const unknown = t("Inconnue", "Unknown", "Onbekend");
+  let body = `<p class="muted">${t("Chargement de la version du serveur…", "Loading server version…", "Serverversie laden…")}</p>`;
+  let badge = "";
+  if (info.status === "ready" || info.status === "unknown") {
+    badge = info.version
+      ? `<span class="count-pill" id="server-version-value">v${escapeHtml(info.version)}</span>`
+      : `<span class="count-pill" id="server-version-value">${unknown}</span>`;
+    const commitText = info.commit ? info.commit.slice(0, 12) : unknown;
+    const builtAtText = info.builtAt ? formatDate(info.builtAt) : unknown;
+    const frontendText = loadedFrontendBuild ?? unknown;
+    const schemaText = Number.isInteger(info.schemaVersion) ? `v${info.schemaVersion}` : unknown;
+    const uptimeText = formatUptime(info.uptimeSeconds) ?? unknown;
+    const isStaleClient = Boolean(loadedFrontendBuild && info.buildId && loadedFrontendBuild !== info.buildId);
+    const staleNotice = isStaleClient
+      ? `<p class="form-error" id="stale-client-warning" role="alert">${escapeHtml(t("Les fichiers chargés dans ce navigateur ne correspondent pas à la version active du serveur. Rechargez la page pour actualiser l’interface.", "Client assets loaded in this browser do not match the running server build. Reload to update the interface.", "De geladen browserbestanden komen niet overeen met de actieve serverversie. Herlaad de pagina om bij te werken."))}</p><button class="button secondary" type="button" id="system-info-reload">${t("Recharger l’interface", "Reload interface", "Interface herladen")}</button>`
+      : loadedFrontendBuild && info.buildId
+        ? `<p class="muted" id="client-sync-status">${t("Interface et serveur synchronisés.", "Frontend and server builds match.", "Interface en server komen overeen.")}</p>`
+        : "";
+    body = `<dl class="meta-list system-info-list">
+      <div><dt>${t("Build serveur", "Backend build", "Serverbuild")}</dt><dd id="server-build-id">${escapeHtml(info.buildId ?? unknown)}</dd></div>
+      <div><dt>${t("Commit", "Commit", "Commit")}</dt><dd id="server-build-commit">${escapeHtml(commitText)}</dd></div>
+      <div><dt>${t("Construit le", "Built at", "Gebouwd op")}</dt><dd id="server-build-time">${escapeHtml(builtAtText)}</dd></div>
+      <div><dt>${t("Interface chargée", "Loaded frontend", "Geladen interface")}</dt><dd id="frontend-build-id">${escapeHtml(frontendText)}</dd></div>
+      <div><dt>${t("Schéma SQLite", "Schema migration", "Databankmigratie")}</dt><dd id="server-schema-version">${escapeHtml(schemaText)}</dd></div>
+      <div><dt>${t("Disponibilité", "Uptime", "Looptijd")}</dt><dd id="server-uptime">${escapeHtml(uptimeText)}</dd></div>
+    </dl>${staleNotice}`;
+  } else if (info.status === "error") {
+    body = `<p class="form-error" role="alert">${escapeHtml(t("Impossible de charger la version du serveur.", "Unable to load server version.", "Kan de serverversie niet laden."))}${info.error ? ` (${escapeHtml(info.error)})` : ""}</p><button class="button secondary" type="button" id="system-info-retry">${t("Réessayer", "Retry", "Opnieuw proberen")}</button>`;
+  }
+  return `<section class="panel system-info-panel" aria-live="polite"><div class="section-heading compact"><div><p class="eyebrow">${t("Système", "System", "Systeem")}</p><h2>${t("Version et build du serveur", "Server version and build", "Serverversie en build")}</h2></div>${badge}</div>${body}</section>`;
+}
+
+function renderMemberAccessPanels() {
+  const isAdmin = state.member.role === "admin";
+  return `<section class="panel coordinator-panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Accès", "Access", "Toegang")}</p><h2>${t("Inviter un membre", "Invite a member", "Een lid uitnodigen")}</h2></div></div><p class="muted">${t("Créez un lien valable 7 jours et partagez-le par votre canal habituel.", "Create a link valid for 7 days and share it through your usual channel.", "Maak een link die 7 dagen geldig is en deel deze via uw gebruikelijke kanaal.")}</p><form id="invite-create-form" class="inline-form"><select name="role"><option value="member">${t("Membre", "Member", "Lid")}</option>${isAdmin ? `<option value="coordinator">${t("Coordinateur", "Coordinator", "Coördinator")}</option>` : ""}</select><button class="button secondary" type="submit">${t("Créer une invitation", "Create invitation", "Uitnodiging maken")}</button></form><div id="invite-result"></div></section>
+    <section class="panel member-panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Profils", "Profiles", "Profielen")}</p><h2>${t("Les membres", "Members", "Leden")}</h2></div><span class="count-pill">${state.members.length}</span></div><div class="member-list">${state.members.map((member) => `<div class="member-row"><span class="avatar-button">${avatarContent(member)}</span><span><strong>${escapeHtml(member.displayName)}</strong><small>${escapeHtml(roleLabel(member.role))} · @${escapeHtml(member.username)}</small></span><div class="member-admin-actions">${isAdmin && member.role !== "admin" ? `<form class="member-role-form" data-member-role-form="${member.id}"><label class="sr-only" for="member-role-${member.id}">${t("Type de membre", "Member type", "Ledentype")}</label><select id="member-role-${member.id}" name="role"><option value="member" ${member.role === "member" ? "selected" : ""}>${t("Membre", "Member", "Lid")}</option><option value="coordinator" ${member.role === "coordinator" ? "selected" : ""}>${t("Coordinateur", "Coordinator", "Coördinator")}</option></select><button class="reset-link-button" type="submit">${t("Enregistrer", "Save", "Opslaan")}</button></form>` : ""}${member.id !== state.member.id && (member.role === "member" || isAdmin) ? `<button class="reset-link-button" data-reset-member="${member.id}">${t("Nouvel accès", "New access", "Nieuwe toegang")}</button>` : ""}</div></div>`).join("")}</div><div id="reset-result"></div></section>`;
+}
+
+function renderParkAreasConfigPanel() {
+  const areaRows = state.areas.length
+    ? `<div class="member-list">${state.areas.map((area) => `<div class="member-row"><span class="area-code">${escapeHtml(area.codePrefix)}</span><span><strong>${escapeHtml(area.name)}</strong><small>${area.bedCount} ${t(area.bedCount === 1 ? "planche" : "planches", area.bedCount === 1 ? "bed" : "beds", area.bedCount === 1 ? "bed" : "bedden")} · ${area.membersCanAccess ? t("Accessible aux membres", "Accessible to members", "Toegankelijk voor leden") : t("Coordinateurs uniquement", "Coordinators only", "Alleen coördinatoren")}</small></span></div>`).join("")}</div>`
+    : `<p class="muted">${t("Aucun lieu configuré pour le moment.", "No areas configured yet.", "Nog geen gebieden ingesteld.")}</p>`;
+  return `<section class="panel areas-config-panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Parc et zones", "Park and areas", "Park en zones")}</p><h2>${t("Lieux et accès des zones", "Areas and zone access", "Gebieden en toegang")}</h2></div><span class="count-pill">${state.areas.length}</span></div><p class="muted">${t("Nom du parc :", "Park name:", "Naam van het park:")} <strong>${escapeHtml(state.parcName)}</strong>. ${t("Modifiez les lieux, préfixes et autorisations d’accès.", "Edit garden areas, code prefixes, and member access.", "Beheer gebieden, voorvoegsels en toegang voor leden.")}</p>${areaRows}<button class="button secondary" type="button" id="manage-areas">${t("Gérer les lieux", "Manage areas", "Gebieden beheren")}</button></section>`;
+}
+
+function renderDiagnosticsPanel() {
+  const info = state.systemInfo;
+  const unknown = t("Inconnu", "Unknown", "Onbekend");
+  const swActive = "serviceWorker" in navigator
+    ? (navigator.serviceWorker.controller ? t("Actif", "Active", "Actief") : t("Non contrôlé", "Not controlling", "Niet actief"))
+    : t("Non pris en charge", "Unsupported", "Niet ondersteund");
+  const pushPermission = "Notification" in window ? Notification.permission : unknown;
+  const syncText = loadedFrontendBuild && info.buildId
+    ? (loadedFrontendBuild === info.buildId
+      ? t("Synchronisé", "Matched", "Gesynchroniseerd")
+      : t("Obsolète (rechargement recommandé)", "Stale (reload recommended)", "Verouderd (herladen aanbevolen)"))
+    : unknown;
+  return `<section class="panel diagnostics-panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Diagnostics", "Diagnostics", "Diagnostiek")}</p><h2>${t("État client et serveur", "Client and server diagnostics", "Client- en serverdiagnostiek")}</h2></div></div>
+    <dl class="meta-list system-info-list">
+      <div><dt>${t("Synchronisation client", "Client asset match", "Clientsynchronisatie")}</dt><dd id="diag-client-sync">${escapeHtml(syncText)}</dd></div>
+      <div><dt>${t("Service worker", "Service worker", "Serviceworker")}</dt><dd>${escapeHtml(swActive)}</dd></div>
+      <div><dt>${t("Notifications navigateur", "Browser notifications", "Browsermeldingen")}</dt><dd>${escapeHtml(pushPermission)}</dd></div>
+      <div><dt>${t("Schéma SQLite", "SQLite schema", "SQLite-schema")}</dt><dd>${Number.isInteger(info.schemaVersion) ? `v${info.schemaVersion}` : escapeHtml(unknown)}</dd></div>
+    </dl>
+    <div class="button-row"><button class="button secondary" type="button" id="system-info-retry">${t("Actualiser les informations", "Refresh diagnostics", "Diagnostiek vernieuwen")}</button><button class="button ghost" type="button" id="system-info-reload">${t("Recharger l’interface", "Reload interface", "Interface herladen")}</button></div>
+  </section>`;
+}
+
 function renderManagement() {
   if (!isCoordinator()) return renderProfile();
-  return `<section class="page profile-page">
-    <h1>${state.member.role === "admin" ? t("Comptes et paramètres", "Accounts and settings", "Accounts en instellingen") :
-      t("Comptes membres", "Member accounts", "Ledenaccounts")}</h1>
-    ${isCoordinator() ? `<section class="panel coordinator-panel"><div class="section-heading compact"><div><p class="eyebrow">Coordination</p><h2>Inviter un membre</h2></div></div><p class="muted">Créez un lien valable 7 jours et partagez-le par votre canal habituel.</p><form id="invite-create-form" class="inline-form"><select name="role"><option value="member">Membre</option>${state.member.role === "admin" ? '<option value="coordinator">Coordinateur</option>' : ""}</select><button class="button secondary" type="submit">Créer une invitation</button></form><div id="invite-result"></div></section>
-    <section class="panel member-panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Profils", "Profiles", "Profielen")}</p><h2>${t("Les membres", "Members", "Leden")}</h2></div><span class="count-pill">${state.members.length}</span></div><div class="member-list">${state.members.map((member) => `<div class="member-row"><span class="avatar-button">${avatarContent(member)}</span><span><strong>${escapeHtml(member.displayName)}</strong><small>${escapeHtml(roleLabel(member.role))} · @${escapeHtml(member.username)}</small></span><div class="member-admin-actions">${state.member.role === "admin" && member.role !== "admin" ? `<form class="member-role-form" data-member-role-form="${member.id}"><label class="sr-only" for="member-role-${member.id}">${t("Type de membre", "Member type", "Ledentype")}</label><select id="member-role-${member.id}" name="role"><option value="member" ${member.role === "member" ? "selected" : ""}>${t("Membre", "Member", "Lid")}</option><option value="coordinator" ${member.role === "coordinator" ? "selected" : ""}>${t("Coordinateur", "Coordinator", "Coördinator")}</option></select><button class="reset-link-button" type="submit">${t("Enregistrer", "Save", "Opslaan")}</button></form>` : ""}${member.id !== state.member.id && (member.role === "member" || state.member.role === "admin") ? `<button class="reset-link-button" data-reset-member="${member.id}">${t("Nouvel accès", "New access", "Nieuwe toegang")}</button>` : ""}</div></div>`).join("")}</div><div id="reset-result"></div></section>` : ""}
-    ${state.member.role === "admin" ? publicSiteAdminSettings() : ""}
-    ${state.member.role === "admin" ? brandingSettings() : ""}
-    ${state.member.role === "admin" ? `<section class="panel backup-panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Administration", "Administration", "Beheer")}</p><h2>${t("Sauvegarde complète", "Complete backup", "Volledige back-up")}</h2></div></div><p class="muted">${t("Cette exportation contient toutes les données privées de ParcOS, les mots de passe hachés et les médias téléversés. Conservez-la dans un emplacement sûr.", "This export contains all private ParcOS data, password hashes, and uploaded media. Store it securely.", "Deze export bevat alle privégegevens van ParcOS, wachtwoord-hashes en geüploade media. Bewaar hem veilig.")}</p><form id="complete-backup-form" class="form-stack compact-form"><label>${t("Mot de passe actuel", "Current password", "Huidig wachtwoord")}<input name="currentPassword" type="password" autocomplete="current-password" required></label><button class="button secondary" type="submit">${t("Télécharger la sauvegarde complète", "Download complete backup", "Volledige back-up downloaden")}</button></form><div id="backup-result"></div></section>` : ""}
-    ${state.member.role === "admin" ? `<section class="panel translation-panel"><div class="section-heading compact"><div><p class="eyebrow">Administration</p><h2>Traductions du contenu</h2></div></div><p class="muted">Téléchargez un fichier horodaté avec uniquement les textes manquants ou devenus obsolètes. Faites remplir le champ <code>translation</code> dans ChatGPT sans modifier les autres champs, puis réimportez le même fichier.</p><div class="translation-actions"><button class="button secondary" type="button" id="translation-export">Télécharger le fichier horodaté</button><form id="translation-import-form" class="form-stack compact-form"><label>Fichier JSON traduit<input id="translation-file" type="file" accept=".json,application/json" required></label><button class="button secondary" type="submit">Réimporter les traductions</button></form></div><div id="translation-result"></div></section>` : ""}
-    ${state.member.role === "admin" ? `<section class="panel import-panel"><div class="section-heading compact"><div><p class="eyebrow">Administration</p><h2>Importer des données</h2></div></div><p class="muted">Import CSV exporté depuis Excel. Les lignes acceptées utilisent la colonne entity: area, bed, event ou member.</p><form id="import-form" class="form-stack compact-form"><label>Fichier CSV<input id="import-file" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" required></label><button class="button secondary" type="submit">Importer le fichier</button></form><div id="import-result"></div></section>` : ""}
+  if (state.member.role !== "admin") {
+    return `<section class="page profile-page">
+      <p class="eyebrow">${t("Coordination", "Coordination", "Coördinatie")}</p>
+      <h1>${t("Comptes membres", "Member accounts", "Ledenaccounts")}</h1>
+      ${renderMemberAccessPanels()}
+      ${renderParkAreasConfigPanel()}
+    </section>`;
+  }
+  const sections = [
+    ["system", t("Système", "System", "Systeem")],
+    ["members", t("Membres et accès", "Members & access", "Leden en toegang")],
+    ["configuration", t("Configuration", "Configuration", "Configuratie")],
+    ["data", t("Données et sauvegarde", "Data & backup", "Gegevens en back-up")],
+    ["diagnostics", t("Diagnostics", "Diagnostics", "Diagnostiek")],
+  ];
+  const active = sections.some(([id]) => id === state.adminSection) ? state.adminSection : "system";
+  let content = "";
+  if (active === "system") {
+    content = `${renderSystemInfoPanel()}
+      <section class="panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Aperçu", "Overview", "Overzicht")}</p><h2>${escapeHtml(state.parcName)}</h2></div></div>
+        <dl class="meta-list system-info-list">
+          <div><dt>${t("Membres", "Members", "Leden")}</dt><dd>${state.members.length}</dd></div>
+          <div><dt>${t("Lieux", "Areas", "Gebieden")}</dt><dd>${state.areas.length}</dd></div>
+          <div><dt>${t("Page publique", "Public page", "Publieke pagina")}</dt><dd>${state.publicSite.enabled ? t("Publiée", "Published", "Gepubliceerd") : t("Privée", "Private", "Privé")}</dd></div>
+        </dl>
+      </section>`;
+  } else if (active === "members") {
+    content = renderMemberAccessPanels();
+  } else if (active === "configuration") {
+    content = `${renderParkAreasConfigPanel()}${publicSiteAdminSettings()}${brandingSettings()}`;
+  } else if (active === "data") {
+    content = `<section class="panel backup-panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Données", "Data", "Gegevens")}</p><h2>${t("Sauvegarde complète", "Complete backup", "Volledige back-up")}</h2></div></div><p class="muted">${t("Cette exportation contient toutes les données privées de ParcOS, les mots de passe hachés et les médias téléversés. Conservez-la dans un emplacement sûr.", "This export contains all private ParcOS data, password hashes, and uploaded media. Store it securely.", "Deze export bevat alle privégegevens van ParcOS, wachtwoord-hashes en geüploade media. Bewaar hem veilig.")}</p><form id="complete-backup-form" class="form-stack compact-form"><label>${t("Mot de passe actuel", "Current password", "Huidig wachtwoord")}<input name="currentPassword" type="password" autocomplete="current-password" required></label><button class="button secondary" type="submit">${t("Télécharger la sauvegarde complète", "Download complete backup", "Volledige back-up downloaden")}</button></form><div id="backup-result"></div></section>
+      <section class="panel translation-panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Langues", "Languages", "Talen")}</p><h2>${t("Traductions du contenu", "Content translations", "Inhoudsvertalingen")}</h2></div></div><p class="muted">${t("Téléchargez un fichier horodaté avec uniquement les textes manquants ou devenus obsolètes, complétez le champ translation puis réimportez le même fichier.", "Download a timestamped file with only missing or stale text, fill the translation field, then reimport the same file.", "Download een bestand met tijdstempel met enkel ontbrekende of verouderde teksten, vul het veld translation in en importeer hetzelfde bestand opnieuw.")}</p><div class="translation-actions"><button class="button secondary" type="button" id="translation-export">${t("Télécharger le fichier horodaté", "Download timestamped file", "Bestand met tijdstempel downloaden")}</button><form id="translation-import-form" class="form-stack compact-form"><label>${t("Fichier JSON traduit", "Translated JSON file", "Vertaald JSON-bestand")}<input id="translation-file" type="file" accept=".json,application/json" required></label><button class="button secondary" type="submit">${t("Réimporter les traductions", "Import translations", "Vertalingen importeren")}</button></form></div><div id="translation-result"></div></section>
+      <section class="panel import-panel"><div class="section-heading compact"><div><p class="eyebrow">${t("Import", "Import", "Import")}</p><h2>${t("Importer des données", "Import data", "Gegevens importeren")}</h2></div></div><p class="muted">${t("Import CSV exporté depuis Excel. Les lignes acceptées utilisent la colonne entity : area, bed, event ou member.", "CSV import exported from Excel. Accepted rows use the entity column: area, bed, event, or member.", "CSV-import vanuit Excel. Aanvaarde rijen gebruiken de kolom entity: area, bed, event of member.")}</p><form id="import-form" class="form-stack compact-form"><label>${t("Fichier CSV", "CSV file", "CSV-bestand")}<input id="import-file" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" required></label><button class="button secondary" type="submit">${t("Importer le fichier", "Import file", "Bestand importeren")}</button></form><div id="import-result"></div></section>`;
+  } else {
+    content = renderDiagnosticsPanel();
+  }
+  return `<section class="page profile-page admin-page">
+    <header class="ui-page-head"><div><p class="eyebrow">${t("Administration", "Administration", "Beheer")}</p><h1>${t("Administration", "Administration", "Beheer")}</h1></div></header>
+    <nav class="filter-row admin-section-nav" aria-label="${t("Sections d’administration", "Administration sections", "Beheersecties")}">
+      ${sections.map(([id, label]) => `<button type="button" data-admin-section="${id}" class="${active === id ? "active" : ""}" aria-current="${active === id ? "page" : "false"}">${escapeHtml(label)}</button>`).join("")}
+    </nav>
+    ${content}
   </section>`;
 }
 
@@ -1546,24 +1803,62 @@ function applicationSettingsPanel() {
 }
 
 function bindShell() {
+  document.querySelector("#admin-entry")?.addEventListener("click", () => {
+    if (state.member?.role !== "admin") return;
+    state.mobileMoreOpen = false;
+    saveWorkspaceChoice("administration");
+    navigateToHash(`#/admin/${state.adminSection || "system"}`);
+  });
+  document.querySelectorAll("[data-workspace-pick]").forEach((button) => button.addEventListener("click", () => {
+    const workspace = button.dataset.workspacePick;
+    if (!availableWorkspaces(state.member?.role).includes(workspace)) return;
+    state.mobileMoreOpen = false;
+    saveWorkspaceChoice(workspace);
+    navigateToHash(defaultHashForWorkspace(workspace, state.member.role));
+  }));
+  document.querySelectorAll("[data-route-hash]").forEach((button) => button.addEventListener("click", () => {
+    state.mobileMoreOpen = false;
+    navigateToHash(button.dataset.routeHash);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }));
+  document.querySelectorAll("[data-admin-section]").forEach((button) => button.addEventListener("click", () => {
+    state.adminSection = button.dataset.adminSection;
+    navigateToHash(`#/admin/${state.adminSection}`);
+  }));
+  document.querySelector("#mobile-more-toggle")?.addEventListener("click", () => {
+    state.mobileMoreOpen = !state.mobileMoreOpen;
+    renderApp();
+  });
+  document.querySelectorAll("[data-close-more]").forEach((el) => el.addEventListener("click", (event) => {
+    if (event.target === el || el.tagName === "BUTTON") {
+      state.mobileMoreOpen = false;
+      renderApp();
+    }
+  }));
+  document.querySelectorAll("[data-quick-log]").forEach((button) => button.addEventListener("click", () => {
+    state.mobileMoreOpen = false;
+    renderQuickLog();
+  }));
+  document.querySelector("#system-info-retry")?.addEventListener("click", () => {
+    loadSystemInfo();
+  });
+  document.querySelector("#system-info-reload")?.addEventListener("click", () => {
+    window.location.reload();
+  });
   document.querySelector("#workspace-select")?.addEventListener("change", (event) => {
     const workspace = event.target.value;
-    localStorage.setItem("parcos_workspace", workspace);
-    state.page = { community: "today", contributor: "garden", coordinator: "garden", administration: "management" }[workspace];
-    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
-    renderApp();
+    state.mobileMoreOpen = false;
+    saveWorkspaceChoice(workspace);
+    navigateToHash(defaultHashForWorkspace(workspace, state.member.role));
     document.querySelector("#workspace-select")?.focus();
   });
   document.querySelectorAll("[data-page]").forEach((button) => button.addEventListener("click", () => {
-    if (agriculturePage(location.hash)) history.replaceState(null, "", location.pathname + location.search);
-    state.page = button.dataset.page;
-    renderApp();
+    navigateToHash(legacyPageToHash(button.dataset.page, state.member.role));
     window.scrollTo({ top: 0, behavior: "smooth" });
   }));
   document.querySelectorAll("[data-filter-link]").forEach((button) => button.addEventListener("click", () => {
-    state.page = "garden";
     state.filter = button.dataset.filterLink;
-    renderApp();
+    navigateToHash("#/garden");
   }));
   document.querySelectorAll("[data-filter]").forEach((button) => button.addEventListener("click", () => {
     state.filter = button.dataset.filter;
@@ -1731,6 +2026,29 @@ async function loadPublicSiteSettings() {
   if (state.member?.role !== "admin") return;
   const result = await api("/api/public-site-settings");
   state.publicSite = { ...state.publicSite, ...result.settings };
+}
+
+async function loadSystemInfo() {
+  if (state.member?.role !== "admin") {
+    state.systemInfo = { status: "idle", version: null, commit: null, builtAt: null, buildId: null, schemaVersion: null, uptimeSeconds: null, error: "" };
+    return;
+  }
+  state.systemInfo = { status: "loading", version: null, commit: null, builtAt: null, buildId: null, schemaVersion: null, uptimeSeconds: null, error: "" };
+  if (state.page === "management") renderApp();
+  try {
+    const result = await api("/api/admin/system-info");
+    const sys = result?.system ?? {};
+    const version = typeof sys.version === "string" && sys.version.trim() ? sys.version.trim() : null;
+    const commit = typeof sys.commit === "string" && sys.commit.trim() ? sys.commit.trim() : null;
+    const builtAt = typeof sys.builtAt === "string" && sys.builtAt.trim() ? sys.builtAt.trim() : null;
+    const buildId = typeof sys.buildId === "string" && sys.buildId.trim() ? sys.buildId.trim() : null;
+    const schemaVersion = Number.isInteger(sys.schemaVersion) ? sys.schemaVersion : null;
+    const uptimeSeconds = Number.isInteger(sys.uptimeSeconds) ? sys.uptimeSeconds : null;
+    state.systemInfo = { status: version ? "ready" : "unknown", version, commit, builtAt, buildId, schemaVersion, uptimeSeconds, error: "" };
+  } catch (error) {
+    state.systemInfo = { status: "error", version: null, commit: null, builtAt: null, buildId: null, schemaVersion: null, uptimeSeconds: null, error: error?.message || "" };
+  }
+  if (state.page === "management") renderApp();
 }
 
 function renderCreateTaskForm() {
@@ -2772,7 +3090,7 @@ async function boot() {
     state.parcName = result.parcName;
     if (result.branding) state.branding = { ...state.branding, ...result.branding };
     if (state.setupRequired) return renderSetup();
-    await Promise.all([loadAreas(), loadBeds(), loadEvents(), loadActivities(), loadFeed(), loadNotificationPreferences(), loadTasks(), loadMembers(), loadPublicSiteSettings()]);
+    await Promise.all([loadAreas(), loadBeds(), loadEvents(), loadActivities(), loadFeed(), loadNotificationPreferences(), loadTasks(), loadMembers(), loadPublicSiteSettings(), loadSystemInfo()]);
     renderApp();
     const eventId = Number(params.get("event"));
     if (eventId) openEvent(eventId);

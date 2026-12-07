@@ -22,6 +22,8 @@ import { catalogueMigration } from "./src/domain/agriculture/catalogue.mjs";
 import { gardenMigration, today as agricultureDay } from "./src/domain/agriculture/garden.mjs";
 import { batchVisible, cultivationMigration, harvestInput } from "./src/domain/agriculture/cultivation.mjs";
 import { operationsMigration } from "./src/domain/agriculture/operations.mjs";
+import { recipesMigration } from "./src/domain/recipes/repository.mjs";
+import { recipesRoute } from "./src/domain/recipes/routes.mjs";
 import { AgricultureError, key as agricultureKey } from "./src/domain/agriculture/validation.mjs";
 import { agricultureRoute } from "./src/domain/agriculture/routes.mjs";
 import {
@@ -622,7 +624,7 @@ const schemaMigrations = [
   },
 ];
 
-schemaMigrations.push(catalogueMigration, gardenMigration, cultivationMigration, operationsMigration);
+schemaMigrations.push(catalogueMigration, gardenMigration, cultivationMigration, operationsMigration, recipesMigration);
 
 function applySchemaMigrations(db) {
   db.exec(`create table if not exists schema_migrations (
@@ -2034,6 +2036,17 @@ export function createApp(options = {}) {
   const secureCookies = options.secureCookies ?? env.PARCOS_COOKIE_SECURE === "true";
   const trustProxy = options.trustProxy ?? env.PARCOS_TRUST_PROXY === "true";
   const configuredBaseUrl = String(options.baseUrl ?? env.PARCOS_BASE_URL ?? "").trim().replace(/\/$/, "");
+  const startedAtMs = Date.now();
+  const rawVersion = options.appVersion ?? APP_VERSION;
+  const buildVersion = typeof rawVersion === "string" && rawVersion.trim() ? rawVersion.trim() : null;
+  const rawCommit = String(options.buildCommit ?? env.PARCOS_COMMIT ?? "").trim();
+  const buildCommit = /^[0-9a-f]{7,40}$/i.test(rawCommit) ? rawCommit.toLowerCase() : null;
+  const rawBuildTime = String(options.buildTime ?? env.PARCOS_BUILD_TIME ?? "").trim();
+  const parsedBuildTime = rawBuildTime && !Number.isNaN(Date.parse(rawBuildTime)) ? new Date(rawBuildTime).toISOString() : null;
+  const buildId = buildVersion && buildCommit
+    ? `${buildVersion}+${buildCommit.slice(0, 12)}`
+    : buildVersion ?? (buildCommit ? `commit-${buildCommit.slice(0, 12)}` : null);
+  const swCacheSuffix = buildId ? buildId.replace(/[^a-zA-Z0-9._+-]/g, "") : "";
   let baseUrl = "";
   if (configuredBaseUrl) {
     const parsedBaseUrl = new URL(configuredBaseUrl);
@@ -2302,6 +2315,16 @@ export function createApp(options = {}) {
         }
 
         const session = requireSession(db, req);
+
+        if (path === "/api/recipes" || path.startsWith("/api/recipes/")) {
+          return await recipesRoute({
+            db, req, path, url, session,
+            readJson: () => readJson(req),
+            requireCsrf: () => requireCsrf(req, session),
+            json: (_r, status, payload) => json(res, status, payload),
+            HttpError,
+          });
+        }
 
         if (path.startsWith("/api/agriculture/")) {
           return await agricultureRoute({
@@ -2662,6 +2685,23 @@ export function createApp(options = {}) {
           requireCoordinator(session);
           const rows = db.prepare("select id, username, display_name, role, preferred_locale, bio, avatar_path, created_at from members order by display_name collate nocase").all();
           return json(res, 200, { members: rows.map(memberJson) });
+        }
+
+        if (req.method === "GET" && path === "/api/admin/system-info") {
+          if (session.member.role !== "admin") throw new HttpError(403, "Accès administrateur requis.");
+          const schemaRow = db.prepare("select max(version) as version from schema_migrations").get();
+          const schemaVersion = Number.isInteger(schemaRow?.version) ? schemaRow.version : null;
+          const uptimeSeconds = Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000));
+          return json(res, 200, {
+            system: {
+              version: buildVersion,
+              commit: buildCommit,
+              builtAt: parsedBuildTime,
+              buildId,
+              schemaVersion,
+              uptimeSeconds,
+            },
+          });
         }
 
         if (req.method === "POST" && path === "/api/backups/complete") {
@@ -3361,6 +3401,20 @@ export function createApp(options = {}) {
 
       if (path === "/icon.svg") return serveFile(res, moduleDir, "icon.svg", "public, max-age=86400");
       const staticPath = ["/", "/public"].includes(path) ? "index.html" : path.slice(1);
+      if (staticPath === "index.html") {
+        const html = readFileSync(join(publicDir, "index.html"), "utf8");
+        const metaTag = `    <meta name="parcos-build" content="${(buildId ?? "").replaceAll('"', "&quot;")}" />\n  </head>`;
+        const withBuild = html.includes("</head>") ? html.replace("</head>", metaTag) : html;
+        return text(res, 200, withBuild, "text/html; charset=utf-8", { "Cache-Control": "no-cache" });
+      }
+      if (staticPath === "sw.js" && swCacheSuffix) {
+        const swSource = readFileSync(join(publicDir, "sw.js"), "utf8");
+        const coordinated = swSource.replace(
+          /const CACHE = "([^"]+)";/,
+          (_, base) => `const CACHE = "${base}-${swCacheSuffix}";`,
+        );
+        return text(res, 200, coordinated, "application/javascript; charset=utf-8", { "Cache-Control": "no-cache" });
+      }
       return serveFile(res, publicDir, staticPath, "no-cache");
     } catch (error) {
       if (!res.headersSent && error instanceof AgricultureError) {
