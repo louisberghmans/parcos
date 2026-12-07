@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.6.1 - 2026-12-07
+
+### Build visibility and Administration
+- Added admin-only `GET /api/admin/system-info` exposing live `package.json` version, embedded commit SHA, UTC build timestamp, composite `buildId`, SQLite schema migration level, and uptime while keeping `/health` generic.
+- Embedded `PARCOS_COMMIT` and `PARCOS_BUILD_TIME` in `Dockerfile` and `.github/workflows/release.yml`, injected `<meta name="parcos-build">` into served HTML, coordinated Service Worker cache versions (`public/sw.js`), and added stale-client detection in the Administration panel.
+- Added a direct topbar `Administration` entry for admins with five grouped views (`System`, `Members & access`, `Configuration`, `Data & backup`, `Diagnostics`) while keeping `Profile` personal and preserving coordinator member/area workflows.
+
+### Unified workspace shell, routing and design system
+- Added shared semantic design tokens (`public/styles.css`) and concise guidelines (`docs/design-system.md`), widening desktop operational views (`1280px`) while preserving readable editorial widths (`860px`) and 44px mobile touch targets.
+- Unified core, agricultural, and recipe routes in a canonical hash router (`public/app/navigation.js`) with role checks, legacy aliases, and explicit denied/not-found views.
+- Replaced the legacy fixed bottom bar and workspace link strip with four manually selected workspaces (`Community`, `Contributor`, `Coordinator`, `Administration`), sticky desktop sidebar, and contextual mobile navigation with a `More` drawer.
+- Separated Community `Newsfeed` (`#/feed`), Contributor `Today` tasks (`#/today`), and Coordinator `Overview` (`#/coordinator`), and consolidated agricultural styles (`public/app/agriculture/agriculture.css`) onto shared tokens.
+
+### Live recipe integration, contributions and backup coverage
+- Added SQLite **Migration 9** (`recipe_catalogue`) and an immutable `(recipeKey, revision)` repository (`src/domain/recipes/repository.mjs`) preserving historical revisions, structured garden/pantry ingredients, crop crosswalk, review audit trail, and cooked logs.
+- Added authenticated `/api/recipes/*` endpoints (`src/domain/recipes/routes.mjs`) with CSRF protection, rights-aware dry-run/idempotent admin bundle import, private member drafts, coordinator review transitions (blocking author self-approval), revision-aware FR/NL/EN translation export/import, and zero-PII opt-in public export.
+- Mounted live Cookbook Browse, Detail (servings scaling and honest M2 availability), Member Contributions, and Coordinator Review Queue directly in the ParcOS app (`public/app/recipes/mount.js`).
+- Extended complete backup/restore verification (`backup.mjs`) to validate `recipe_media` references alongside Migration 9 tables.
+
+### Validation
+- Passed **42 / 42** automated tests on Node 24.22.3, including migration upgrade (`v8 → v9`), authorization/CSRF, translation stale/drift checks, full backup/offline restore round-trip, and existing agricultural/baseline coverage.
+- Verified mobile (`375px`) and desktop (`1440px`) journeys in headless Microsoft Edge across FR, Belgian NL, and EN with zero console errors and zero horizontal overflow.
+
+### Upgrade and rollback
+- A complete pre-upgrade backup is required before upgrading (adds additive SQLite Migration 9 `recipe_catalogue`).
+- Rolling back to `1.5.0` or `1.6.0` requires restoring a compatible pre-upgrade backup alongside the previous container image.
+
 ## 1.5.0 - 2026-11-28
 
 ### Agricultural catalogue

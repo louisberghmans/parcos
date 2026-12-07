@@ -26,7 +26,7 @@ docker compose up -d
 
 Open `http://YOUR-SERVER:8080`, sign in as the administrator, and complete the
 one-time setup wizard. It asks for the park name and the areas you want to
-manage. `compose.yaml` defaults to a pinned release tag (`ghcr.io/louisberghmans/parcos:<version>`, currently `1.5.0`) rather than floating `latest`, so upgrades stay deliberate; set `PARCOS_IMAGE` in `.env` to choose another published tag or digest for amd64/arm64.
+manage. `compose.yaml` defaults to a pinned release tag (`ghcr.io/louisberghmans/parcos:<version>`, currently `1.6.1`) rather than floating `latest`, so upgrades stay deliberate; set `PARCOS_IMAGE` in `.env` to choose another published tag or digest for amd64/arm64.
 
 To verify the running server build after an upgrade, sign in as an administrator
 and inspect **Administration → Server version and build** (shows backend version,
