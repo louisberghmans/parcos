@@ -62,9 +62,10 @@ test("admin system-info returns actual package version, denies member/coordinato
 
   // Index HTML carries matching parcos-build meta tag and sw.js coordinates CACHE key
   const indexHtml = await fetch(`${baseUrl}/`).then((r) => r.text());
-  assert.match(indexHtml, new RegExp(`<meta name="parcos-build" content="${PACKAGE_VERSION.replaceAll(".", "\\.")}"`));
+  assert.ok(indexHtml.includes(`<meta name="parcos-build" content="${PACKAGE_VERSION}"`));
   const swText = await fetch(`${baseUrl}/sw.js`).then((r) => r.text());
-  assert.match(swText, new RegExp(`const CACHE = "parcos-shell-v\\d+-${PACKAGE_VERSION.replaceAll(".", "\\.")}";`));
+  const swMatch = /^const CACHE = "parcos-shell-v\d+-(.+)";$/m.exec(swText);
+  assert.equal(swMatch?.[1], PACKAGE_VERSION);
 
   // Setup park so invitations can be created
   const setup = await request(baseUrl, "/api/setup", {
@@ -157,7 +158,8 @@ test("embedded fixture build provenance coordinates backend, index.html, and sw.
   assert.ok(html.includes(`<meta name="parcos-build" content="${expectedBuildId}"`));
 
   const sw = await fetch(`${baseUrl}/sw.js`).then((r) => r.text());
-  assert.match(sw, new RegExp(`const CACHE = "parcos-shell-v\\d+-${expectedBuildId.replace(/[.+]/g, "\\$&")}";`));
+  const swBuildMatch = /^const CACHE = "parcos-shell-v\d+-(.+)";$/m.exec(sw);
+  assert.equal(swBuildMatch?.[1], expectedBuildId);
 
   // Generic /health remains unchanged even when build metadata is present
   const health = await request(baseUrl, "/health");
